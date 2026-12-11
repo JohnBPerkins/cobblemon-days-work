@@ -96,16 +96,13 @@ says Kindling in its tooltip). Add to it as to the furnaces tag, in
 
 ## `#dayswork:ores`
 
-The ores [Mining](Mining-and-Unearthing#mining-ore) workers mine where they're in view (a side open): by default vanilla's,
-and everything in the common `#c:ores` tag, so most modded ores are already in. Add to it as to the
-furnaces tag, in `data/dayswork/tags/block/ores.json`. To keep miners off an ore, take it out with a
-datapack that replaces the tag.
+The ores [Mining](Mining-and-Unearthing#mining-ore) workers mine: by default vanilla's, and the
+common `#c:ores` tag. In `data/dayswork/tags/block/ores.json`.
 
 ## `#dayswork:nether_ores`
 
-The ores of `#dayswork:ores` that take [Nether Work](Nether-Work) as well as Mining: by default
-nether gold ore, nether quartz ore, ancient debris and everything in `#c:ores_in_ground/netherrack`.
-In `data/dayswork/tags/block/nether_ores.json`.
+The ores that need [Nether Work](Nether-Work) as well as Mining. In
+`data/dayswork/tags/block/nether_ores.json`.
 
 ## Boulders
 
@@ -139,9 +136,6 @@ file per kind of boulder: `data/<namespace>/dayswork/boulders/<kind>.json`. For 
   - `capped`: the first block over every top surface, the rest in patches below.
 - **`ores`**: ores and their weights. About one boulder in eight has ore, each ore block anywhere in
   it, picked by weight among the ores the worker's level has unlocked (below).
-
-A block that isn't there, or that can't be broken (bedrock, a barrier), is left out with a warning in
-the log: workers could never mine it away.
 
 Whatever the pattern, about one block in five is any of the stone at random, by weight.
 

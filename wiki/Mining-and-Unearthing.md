@@ -39,28 +39,9 @@ Crystals you've placed as decoration are left alone.
 
 ## Mining ore
 
-Miners also take ore they can see in the world, in a cave as on a cliff: an ore block with a side
-open, in their work range. Only the ore block is broken, never the stone round it. Nether ores take
-[Nether Work](Nether-Work) as well as Mining.
-
-- **Open** means you could see some of that side: air, something you walk through like glow lichen,
-  grass, a torch or a snow layer, or something that fills only part of the space, like a fence, a
-  wall, a slab beside it or an open trapdoor. A whole block, or a carpet or a shut trapdoor lying
-  flat over it, closes that side. Ore under water or lava, or still buried, is left alone.
-- **A miner strikes with its body**, so it takes only ore it can touch, from the floor at its feet
-  up to the top of its head, and that it could see from there. It strikes past a fence or an open
-  trapdoor, as you'd mine past it, but never through a block, a pane, or a trapdoor shut across the
-  way in. A tall Pokémon takes ore higher up a wall, and leaves ceiling ore alone.
-- **A wide Pokémon** needs only as much room as its body, standing across two blocks where that's
-  what it takes, and leaves ore in a tunnel or hole it doesn't fit.
-- **At the bottom of a hole** a block wide, a miner that fits stands on the ore and digs it out from
-  under its feet, so it can follow a vein down. It can't climb out of a hole more than a block deep:
-  you may have to dig a pastured miner out.
-
-A boulder's ore is left for boulder mining, from the top down. Ore you've placed in a build is mined
-too where it's open, as the mod can't tell it from the world's. No worker ever breaks a block that
-can't be broken, like bedrock, even if a tag lists it as ore. Which blocks count as ore is set by
-[tags](Datapacks-and-Tags#daysworkores).
+Miners also mine ore they can see in the world, in caves and on cliffs, breaking only the ore
+block. A miner has to reach the ore with its body, so ore high up a wall is left for a taller one.
+Nether ores need [Nether Work](Nether-Work) as well.
 
 ## Levels
 
@@ -72,8 +53,7 @@ can't be broken, like bedrock, even if a tag lists it as ore. Which blocks count
 | **Unearthing:** ores it adds | coal, copper, nether quartz, amethyst block | iron, nether gold, gilded blackstone, sea lantern | gold, lapis, redstone, coal block | diamond, emerald, raw iron block, raw copper block | ancient debris |
 
 - **Mining:** a level 1 miner's wooden pickaxe gets nothing from iron, gold, diamond and most other
-  ores, or from obsidian, so it leaves them, in a boulder or in the world, for a miner of level 2 or
-  more. Packed and blue ice are
+  ores, or from obsidian, so it leaves them for a miner of level 2 or more. Packed and blue ice are
   mined as with Silk Touch, so they drop themselves.
 - **Unearthing:** about one boulder in eight has ore, at any level. A boulder only has its own
   kind's ores (below), up to the worker's level: a level 5 badlands boulder can hold gold, iron,
