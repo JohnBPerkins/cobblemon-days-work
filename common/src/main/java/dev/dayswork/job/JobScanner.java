@@ -549,7 +549,7 @@ final class JobScanner {
 
         // Check for get seeds jobs (chests with farmland seeds or nether wart): one per chest, for
         // planters and Nether workers alike; what each would take is JobAssigner.seedToFetch's
-        if (JobChecks.isChest(state)
+        if (JobChecks.isStorage(state)
                 && (JobChecks.hasPlantableSeeds(level, pos) || ChestHelper.hasItem(level, pos, Items.NETHER_WART))) {
             return JobRecord.of(JobType.GET_SEEDS, pos, now);
         }
@@ -790,7 +790,7 @@ final class JobScanner {
 
         /** Remember the block at {@code pos} if it's a place workers use. */
         void addPlace(BlockPos pos, BlockState state) {
-            if (JobChecks.isChest(state)) {
+            if (JobChecks.isStorage(state)) {
                 chests.add(pos);
             } else if (JobChecks.isTrough(state)) {
                 troughs.add(pos);

@@ -25,7 +25,8 @@
     "PokemonEntityTickMixin",
     "PokemonMetabolismMixin",
     "ServerLevelMixin",
-    "ServerPlayerGameModeMixin"
+    "ServerPlayerGameModeMixin",
+    "ShulkerBoxBlockEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1

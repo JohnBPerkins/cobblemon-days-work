@@ -122,7 +122,7 @@ public final class JobChecks {
                 level instanceof ServerLevel serverLevel
                         && Boulders.get(serverLevel).isMinable(pos, level.getBlockState(pos));
             case GET_SEEDS ->
-                isChest(level.getBlockState(pos))
+                isStorage(level.getBlockState(pos))
                         && (hasPlantableSeeds(level, pos) || ChestHelper.hasItem(level, pos, Items.NETHER_WART));
             case DELIVER_ITEMS -> level.getBlockEntity(pos) instanceof net.minecraft.world.Container;
             case COLLECT_DROPS -> !itemsToPickUp(level, pos).isEmpty();
@@ -130,7 +130,7 @@ public final class JobChecks {
             // them: canWorkerDo)
             case TAKE_SEEDS -> !seedsHandedTo(level, pos, null).isEmpty();
             case EAT_FOOD -> level.getBlockEntity(pos) instanceof TroughBlockEntity trough && trough.hasFeed();
-            case FETCH_FOOD -> isChest(level.getBlockState(pos)) && hasTroughFood(level, pos);
+            case FETCH_FOOD -> isStorage(level.getBlockState(pos)) && hasTroughFood(level, pos);
             case SLEEP -> isBed(level.getBlockState(pos));
             default -> true;
         };
@@ -288,8 +288,9 @@ public final class JobChecks {
     }
 
     // Helper methods for job detection
-    public static boolean isChest(BlockState state) {
-        return state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST);
+    /** Whether a block is storage transporters use: a chest, barrel or shulker box (see {@link JobBlockTags#STORAGE}). */
+    public static boolean isStorage(BlockState state) {
+        return state.is(JobBlockTags.STORAGE);
     }
 
     /** Whether the chest (or other container) at {@code pos} holds any food a trough takes. */
@@ -357,7 +358,7 @@ public final class JobChecks {
         if (CropAdapter.isPlantableSurface(state)) {
             skills.addAll(skillsFor(JobType.PLANT_SEEDS, air, state));
         }
-        if (isChest(state) || isTrough(state)) {
+        if (isStorage(state) || isTrough(state)) {
             skills.addAll(JobType.DELIVER_ITEMS.requiredSuitabilities());
         }
         if (TreeDetector.isTreeBlock(state)) {

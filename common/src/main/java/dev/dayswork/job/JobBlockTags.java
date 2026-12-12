@@ -28,4 +28,12 @@ public final class JobBlockTags {
      * ignored.
      */
     public static final TagKey<Block> BREWING_STANDS = TagKey.create(Registries.BLOCK, DaysWork.id("brewing_stands"));
+
+    /**
+     * Storage transporters deliver to and take seeds and trough food from: chests, trapped chests,
+     * barrels, shulker boxes, and other mods' chests and barrels (the shared {@code #c:chests/wooden}
+     * and {@code #c:barrels}; not ender chests, which hold each player's own things). Each must have
+     * a block entity that's a {@code Container}; any other block in the tag is ignored.
+     */
+    public static final TagKey<Block> STORAGE = TagKey.create(Registries.BLOCK, DaysWork.id("storage"));
 }
