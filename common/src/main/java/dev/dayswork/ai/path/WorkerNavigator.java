@@ -152,8 +152,8 @@ public final class WorkerNavigator {
 
     /**
      * Whether the mob goes to {@code goal} by air (see {@link WorkerFlight}): it's on its way there
-     * already, or it can fly there and it's far or high up, or there's no walking there (planned and
-     * found none).
+     * already, or it can fly there and it's up in the air already, far or high up, or there's no
+     * walking there (planned and found none).
      */
     private static boolean fliesTo(Mob mob, BlockPos goal) {
         if (WorkerFlight.isFlyingTo(mob, goal)) {
@@ -161,9 +161,14 @@ public final class WorkerNavigator {
         }
         Walk walk = WALKS.get(mob);
         boolean cantWalk = walk != null && walk.goal.equals(goal) && walk.path == null;
-        boolean flies = WorkerFlight.canFlyTo(mob, goal) && (cantWalk || WorkerFlight.isWorthFlying(mob, goal));
+        // One up there already (or on its way down from a flight it's done with) flies on to a new
+        // goal, however near: brought down where it was to walk the rest, it came straight down
+        // beside its tile
+        boolean airborne = WorkerFlight.isFlying(mob) || WorkerFlight.isComingDown(mob);
+        boolean flies =
+                WorkerFlight.canFlyTo(mob, goal) && (airborne || cantWalk || WorkerFlight.isWorthFlying(mob, goal));
         if (!flies && WorkerFlight.isFlying(mob)) {
-            // Its goal's changed to one it walks to (the next item, right by it): it comes down
+            // Its new goal's under a roof: it comes down
             WorkerFlight.land(mob);
         }
         return flies;

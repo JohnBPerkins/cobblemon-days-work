@@ -1,6 +1,7 @@
 package dev.dayswork.gametest;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import dev.dayswork.ai.path.WorkerFlight;
 import dev.dayswork.inventory.WorkerInventory;
 import dev.dayswork.inventory.WorkerInventoryManager;
 import net.minecraft.core.BlockPos;
@@ -94,6 +95,52 @@ public class FlightGameTests {
             double landing = Math.hypot(slant[3] - slant[1], slant[4] - slant[2]);
             helper.assertTrue(landing >= 1, "it came straight down (" + landing + " across from 2 up)");
         });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_retarget", timeoutTicks = 800)
+    public void aWorkerWhoseTileMovesNearItMidFlightFliesOnDownToIt(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        ItemEntity wheat = Scenes.dropToPickUp(helper, new BlockPos(14, 1, 14), new ItemStack(Items.WHEAT, 4));
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+        double floor = helper.absolutePos(START).getY();
+        // Where it was when it last was 2 up, and where it landed
+        double[] slant = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+        boolean[] moved = {false};
+
+        helper.onEachTick(() -> {
+            if (!moved[0]) {
+                return;
+            }
+            if (pidgey.getY() - floor >= SLANT_UP) {
+                slant[0] = pidgey.getX();
+                slant[1] = pidgey.getZ();
+            } else if (Double.isNaN(slant[2]) && !pidgey.isFlying()) {
+                slant[2] = pidgey.getX();
+                slant[3] = pidgey.getZ();
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() ->
+                        helper.assertTrue(WorkerFlight.isFlying(pidgey) && pidgey.getY() - floor >= 3, "cruising"))
+                // The wheat's now a few blocks on from under it: near enough to walk to, from the ground
+                .thenExecute(() -> {
+                    int x = Math.min(14, pidgey.getBlockX() - origin.getX() + 3);
+                    int z = Math.min(14, pidgey.getBlockZ() - origin.getZ() + 3);
+                    BlockPos to = helper.absolutePos(new BlockPos(x, 1, z));
+                    wheat.setPos(to.getX() + 0.5, to.getY(), to.getZ() + 0.5);
+                    moved[0] = true;
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertValueEqual(carried(pidgey, Items.WHEAT), 4, WHEAT_CARRIED);
+                    helper.assertTrue(!Double.isNaN(slant[2]), "landed");
+                })
+                .thenExecute(() -> {
+                    double landing = Math.hypot(slant[2] - slant[0], slant[3] - slant[1]);
+                    helper.assertTrue(landing >= 1, "it came straight down (" + landing + " across from 2 up)");
+                })
+                .thenSucceed();
     }
 
     @GameTest(template = Templates.EMPTY, batch = "flight_up", timeoutTicks = 600)
