@@ -22,6 +22,8 @@ public class FlightGameTests {
     private static final String PIDGEY = "pidgey level=20"; // Normal/Flying: Transporting, flies
     private static final BlockPos START = new BlockPos(1, 1, 1);
     private static final String WHEAT_CARRIED = "wheat carried";
+    // How high up (in blocks) a slant is measured at: a flight goes this high straight up or down, or across too
+    private static final double SLANT_UP = 2;
 
     private static int carried(PokemonEntity worker, Item item) {
         WorkerInventory inventory = WorkerInventoryManager.getOrCreate(worker.getPokemon());
@@ -59,6 +61,38 @@ public class FlightGameTests {
             helper.assertValueEqual(carried(pidgey, Items.WHEAT), 4, WHEAT_CARRIED);
             helper.assertTrue(flight[0] == 1 && flight[1] >= 2, "it flew there (highest " + flight[1] + ")");
             helper.assertTrue(!pidgey.isFlying(), "it's landed");
+        });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_slant", timeoutTicks = 800)
+    public void aWorkerTakesOffAndLandsAtASlant(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(14, 1, 14), new ItemStack(Items.WHEAT, 4));
+        double floor = helper.absolutePos(START).getY();
+        double startX = pidgey.getX();
+        double startZ = pidgey.getZ();
+        // How far across it had gone when it first got 2 up; where it was when it last was 2 up, and where it landed
+        double[] slant = {-1, Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+        helper.onEachTick(() -> {
+            if (pidgey.getY() - floor >= SLANT_UP) {
+                if (slant[0] < 0) {
+                    slant[0] = Math.hypot(pidgey.getX() - startX, pidgey.getZ() - startZ);
+                }
+                slant[1] = pidgey.getX();
+                slant[2] = pidgey.getZ();
+            } else if (slant[0] >= 0 && Double.isNaN(slant[3]) && !pidgey.isFlying()) {
+                slant[3] = pidgey.getX();
+                slant[4] = pidgey.getZ();
+            }
+        });
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(carried(pidgey, Items.WHEAT), 4, WHEAT_CARRIED);
+            helper.assertTrue(slant[0] >= 1, "it took off straight up (" + slant[0] + " across at 2 up)");
+            double landing = Math.hypot(slant[3] - slant[1], slant[4] - slant[2]);
+            helper.assertTrue(landing >= 1, "it came straight down (" + landing + " across from 2 up)");
         });
     }
 

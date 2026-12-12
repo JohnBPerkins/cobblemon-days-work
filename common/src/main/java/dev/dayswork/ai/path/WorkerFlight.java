@@ -12,10 +12,11 @@ import net.minecraft.world.level.levelgen.Heightmap;
 /**
  * Flies workers that can fly (Cobblemon's {@link OmniPathingEntity#canFly}) to their jobs: a trip
  * further than {@link #FLY_DISTANCE}, one {@link #FLY_UP} or more higher up (onto a pillar, a
- * tree's leaves), or one there's no walking to, with open sky over both ends. It takes off straight up to a height clear of everything
- * on the way, flies straight across, comes down onto its tile and lands. No path to plan: the sky
- * above the tallest block on the way is clear by definition, which also makes a flight cheaper
- * than a walk. Under a roof, or with a ceiling on the way up, it walks.
+ * tree's leaves), or one there's no walking to, with open sky over both ends. It takes off at a
+ * slant, flies over what's on the straight way across with room to spare, and comes down at a
+ * slant onto its tile ({@link FlightProfile}). No path to plan: the sky above the ground the
+ * heightmap shows is clear by definition, which also makes a flight cheaper than a walk. Under a
+ * roof, or with a ceiling on the way up, it walks.
  *
  * <p>Steered through its move control, which Cobblemon flies it by while it's flying. One that
  * hasn't got there in good time (something it can't see in the heightmap, like a glass roof it's
@@ -30,8 +31,6 @@ public final class WorkerFlight {
     static final double FLY_DISTANCE = 8.0;
     /** Jobs this much higher up than its feet (in blocks) or more are flown to, however near. */
     private static final int FLY_UP = 2;
-    /** How far above the tallest block on the way it flies. */
-    private static final int CLEARANCE = 3;
     /** How near above its tile it is when it lands. */
     private static final double LANDING_HEIGHT = 0.6;
     /** How near its tile it is, across, when it comes down. */
@@ -43,22 +42,27 @@ public final class WorkerFlight {
 
     /** How many ticks climbing without getting higher end the climb (something's holding it back). */
     private static final int CLIMB_STALL_TICKS = 10;
+    /** The least a tick's climb (in blocks) that counts as getting higher. */
+    private static final double CLIMBED = 0.02;
 
-    /** A flight under way: where to, how high, when it's given up on, and how its climb is going. */
+    /** A flight under way: where to, how high along the way, when it's given up on, and how its climb is going. */
     private static final class Flight {
         final BlockPos goal;
-        double cruiseY;
+        final FlightProfile profile;
         final long giveUpAt;
-        double highestY = Double.NEGATIVE_INFINITY;
+        // Where it was a tick ago, how many ticks in a row it's climbed without getting higher, and
+        // the highest it got meanwhile
+        double lastY = Double.NaN;
         int stalled;
-        // It's as high as it flies here: it goes across at the highest it got, and doesn't climb again
-        boolean topped;
+        double stallTop = Double.NEGATIVE_INFINITY;
+        // It flies no higher than this: where a climb stalled (held back by something the heightmap doesn't show)
+        double ceiling = Double.POSITIVE_INFINITY;
         // How fast it's flown (as flyTo was last asked): it comes down as fast
         double speed;
 
-        Flight(BlockPos goal, double cruiseY, long giveUpAt) {
+        Flight(BlockPos goal, FlightProfile profile, long giveUpAt) {
             this.goal = goal;
-            this.cruiseY = cruiseY;
+            this.profile = profile;
             this.giveUpAt = giveUpAt;
         }
     }
@@ -136,8 +140,8 @@ public final class WorkerFlight {
         long now = mob.level().getGameTime();
         Flight flight = FLIGHTS.get(mob);
         if (flight == null || !flight.goal.equals(goal)) {
-            double cruiseY = cruiseHeight(mob, goal);
-            flight = new Flight(goal.immutable(), cruiseY, now + allowance(mob, goal, cruiseY));
+            FlightProfile profile = profile(mob, goal);
+            flight = new Flight(goal.immutable(), profile, now + allowance(mob, goal, profile));
             FLIGHTS.put(mob, flight);
             mob.getNavigation().stop();
         }
@@ -162,29 +166,45 @@ public final class WorkerFlight {
         double goalZ = goal.getZ() + 0.5;
         double dx = goalX - mob.getX();
         double dz = goalZ - mob.getZ();
-        boolean overIt = dx * dx + dz * dz <= OVER_IT * OVER_IT;
-        if (overIt) {
+        double across = Math.sqrt(dx * dx + dz * dz);
+        if (across <= OVER_IT) {
             if (mob.getY() - goal.getY() <= LANDING_HEIGHT) {
                 FLIGHTS.remove(mob);
                 pather.setFlying(false);
                 return false;
             }
             mob.getMoveControl().setWantedPosition(goalX, goal.getY(), goalZ, speed);
-        } else if (!flight.topped && mob.getY() < flight.cruiseY - 1) {
-            // Straight up first, clear of everything on the way. One that stops getting higher (held
-            // back by something the heightmap doesn't show) goes across at the highest it got: not
-            // where it's sunk to since, which lower each time would end up below what it's flying over
-            flight.stalled = mob.getY() > flight.highestY + 0.05 ? 0 : flight.stalled + 1;
-            flight.highestY = Math.max(flight.highestY, mob.getY());
-            if (flight.stalled >= CLIMB_STALL_TICKS) {
-                flight.cruiseY = flight.highestY;
-                flight.topped = true;
-            }
-            mob.getMoveControl().setWantedPosition(mob.getX(), flight.cruiseY, mob.getZ(), speed);
-        } else {
-            mob.getMoveControl().setWantedPosition(goalX, flight.cruiseY, goalZ, speed);
+            return true;
         }
+        // A little way ahead towards its tile, as high as the way is there: Cobblemon flies it
+        // straight at that, so it climbs and comes down at a slant
+        double[] aim = flight.profile.aim(flight.profile.length() - across, mob.getY(), flight.ceiling);
+        double ahead = Math.min(aim[0], across);
+        watchClimb(flight, mob.getY(), aim[1]);
+        mob.getMoveControl()
+                .setWantedPosition(mob.getX() + dx / across * ahead, aim[1], mob.getZ() + dz / across * ahead, speed);
         return true;
+    }
+
+    /**
+     * Note how its climb towards {@code wantedY} is going. One that stops getting higher (held back
+     * by something the heightmap doesn't show) flies no higher than the highest it got for the rest
+     * of the flight: not where it's sunk to since, which lower each time would end up below what
+     * it's flying over.
+     */
+    private static void watchClimb(Flight flight, double y, double wantedY) {
+        boolean climbing = wantedY > y + 0.5 && flight.ceiling == Double.POSITIVE_INFINITY;
+        if (!climbing || Double.isNaN(flight.lastY) || y > flight.lastY + CLIMBED) {
+            flight.stalled = 0;
+            flight.stallTop = y;
+        } else {
+            flight.stalled++;
+            flight.stallTop = Math.max(flight.stallTop, y);
+            if (flight.stalled >= CLIMB_STALL_TICKS) {
+                flight.ceiling = flight.stallTop;
+            }
+        }
+        flight.lastY = y;
     }
 
     /**
@@ -251,33 +271,41 @@ public final class WorkerFlight {
         GROUNDED.remove(mob);
     }
 
-    /** How high to fly from where the mob is to {@code goal}: clear of every block on the straight way. */
-    private static double cruiseHeight(Mob mob, BlockPos goal) {
+    /**
+     * How high to fly from where the mob is to {@code goal}, along the straight way across: the
+     * tops of the ground along it, a step (at most a block) apart, and either side of it.
+     */
+    private static FlightProfile profile(Mob mob, BlockPos goal) {
         Level level = mob.level();
         double fromX = mob.getX();
         double fromZ = mob.getZ();
         double toX = goal.getX() + 0.5;
         double toZ = goal.getZ() + 0.5;
-        int steps = (int) Math.ceil(Math.max(Math.abs(toX - fromX), Math.abs(toZ - fromZ))) + 1;
-        int top = Math.max(mob.getBlockY(), goal.getY());
+        double length = Math.sqrt((toX - fromX) * (toX - fromX) + (toZ - fromZ) * (toZ - fromZ));
+        int steps = Math.max(1, (int) Math.ceil(length));
+        int[] tops = new int[steps + 1];
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
             int x = (int) Math.floor(fromX + (toX - fromX) * t);
             int z = (int) Math.floor(fromZ + (toZ - fromZ) * t);
             // Either side of the line too: its body is wider than a point
+            int top = Integer.MIN_VALUE;
             for (int ox = -1; ox <= 1; ox++) {
                 for (int oz = -1; oz <= 1; oz++) {
                     top = Math.max(top, level.getHeight(Heightmap.Types.MOTION_BLOCKING, x + ox, z + oz));
                 }
             }
+            tops[i] = top;
         }
-        return top + CLEARANCE;
+        // It lands on its tile, however low what's beside it
+        tops[steps] = Math.max(tops[steps], goal.getY());
+        return FlightProfile.over(tops, length);
     }
 
     /** How long a flight there is given: up, across and down, at the slowest it's expected to go. */
-    private static long allowance(Mob mob, BlockPos goal, double cruiseY) {
-        double across = Math.sqrt(mob.distanceToSqr(goal.getX() + 0.5, mob.getY(), goal.getZ() + 0.5));
-        double upAndDown = 2.0 * Math.abs(cruiseY - mob.getY());
-        return SPARE_TICKS + (long) ((across + upAndDown) / BLOCKS_PER_TICK);
+    private static long allowance(Mob mob, BlockPos goal, FlightProfile profile) {
+        double peak = profile.peak();
+        double upAndDown = Math.abs(peak - mob.getY()) + Math.abs(peak - goal.getY());
+        return SPARE_TICKS + (long) ((profile.length() + upAndDown) / BLOCKS_PER_TICK);
     }
 }
