@@ -104,6 +104,11 @@ common `#c:ores` tag. In `data/dayswork/tags/block/ores.json`.
 The ores that need [Nether Work](Nether-Work) as well as Mining. In
 `data/dayswork/tags/block/nether_ores.json`.
 
+## `#dayswork:storage`
+
+The storage [Transporting](Transporting) workers use: by default chests, barrels, shulker boxes,
+and the common `#c:chests/wooden` and `#c:barrels` tags. In `data/dayswork/tags/block/storage.json`.
+
 ## Boulders
 
 What the boulders [Unearthing](Mining-and-Unearthing) workers raise are made of comes from one

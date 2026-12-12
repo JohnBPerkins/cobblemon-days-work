@@ -1,9 +1,9 @@
 package dev.dayswork.station;
 
 /**
- * What ContainerOpenersCounterMixin adds to vanilla's count of who has a container open: a worker
- * holding it open for a while. Use {@link ChestHelper#holdOpen}. Implemented by Mixin on the
- * counter, never by a lambda.
+ * What ContainerOpenersCounterMixin (a chest's or barrel's count) and ShulkerBoxBlockEntityMixin (a
+ * shulker box counts its own) add to vanilla's count of who has a container open: a worker holding
+ * it open for a while. Use {@link ChestHelper#holdOpen}. Implemented by Mixin, never by a lambda.
  */
 @SuppressWarnings("PMD.ImplicitFunctionalInterface")
 public interface WorkerHeldLid {

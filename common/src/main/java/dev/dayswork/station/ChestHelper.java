@@ -10,8 +10,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 
@@ -21,10 +23,10 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 public class ChestHelper {
 
     /**
-     * A worker has the chest at {@code pos} open for the next {@code ticks}: it opens as it does for
-     * a player (its lid, its sound, a trapped chest's signal), and closes by itself afterwards, even
-     * if the worker has gone meanwhile. Both halves of a double chest, as a player opens both.
-     * Anything but a chest (a trough) is left alone.
+     * A worker has the chest, barrel or shulker box at {@code pos} open for the next {@code ticks}:
+     * it opens as it does for a player (its lid, its sound, a trapped chest's signal), and closes by
+     * itself afterwards, even if the worker has gone meanwhile. Both halves of a double chest, as a
+     * player opens both. Anything else (a trough) is left alone.
      */
     public static void holdOpen(Level level, BlockPos pos, int ticks) {
         holdLidOpen(level, pos, ticks);
@@ -35,9 +37,17 @@ public class ChestHelper {
     }
 
     private static void holdLidOpen(Level level, BlockPos pos, int ticks) {
-        if (level.getBlockEntity(pos) instanceof ChestBlockEntity chest) {
-            ((WorkerHeldLid) chest.openersCounter).dayswork$holdOpenUntil(level.getGameTime() + ticks);
+        long until = level.getGameTime() + ticks;
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (blockEntity instanceof ChestBlockEntity chest) {
+            ((WorkerHeldLid) chest.openersCounter).dayswork$holdOpenUntil(until);
             chest.recheckOpen(); // counts the worker in, which opens it (see ContainerOpenersCounterMixin)
+        } else if (blockEntity instanceof BarrelBlockEntity barrel) {
+            ((WorkerHeldLid) barrel.openersCounter).dayswork$holdOpenUntil(until);
+            barrel.recheckOpen();
+        } else if (blockEntity instanceof ShulkerBoxBlockEntity box) {
+            // A shulker box counts who has it open itself (see ShulkerBoxBlockEntityMixin)
+            ((WorkerHeldLid) box).dayswork$holdOpenUntil(until);
         }
     }
 
@@ -142,7 +152,7 @@ public class ChestHelper {
         // (a trough only takes food)
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack slotStack = container.getItem(i);
-            if (!container.canPlaceItem(i, stack)) {
+            if (!takes(container, i, stack)) {
                 continue;
             }
             if (slotStack.isEmpty()) {
@@ -185,7 +195,7 @@ public class ChestHelper {
         }
         for (int i = 0; i < container.getContainerSize() && remaining > 0; i++) {
             // Only where the container takes it (a trough only takes food)
-            if (container.getItem(i).isEmpty() && container.canPlaceItem(i, stack)) {
+            if (container.getItem(i).isEmpty() && takes(container, i, stack)) {
                 int toAdd = Math.min(remaining, stack.getMaxStackSize());
                 container.setItem(i, stack.copyWithCount(toAdd));
                 remaining -= toAdd;
@@ -196,6 +206,17 @@ public class ChestHelper {
             container.setChanged();
         }
         return remaining;
+    }
+
+    /**
+     * Whether a container takes the stack in that slot: what the container says (a trough only takes
+     * food), and a shulker box never takes a shulker box, as its screen won't let a player put one
+     * in.
+     */
+    private static boolean takes(Container container, int slot, ItemStack stack) {
+        return container.canPlaceItem(slot, stack)
+                && (!(container instanceof ShulkerBoxBlockEntity)
+                        || stack.getItem().canFitInsideContainerItems());
     }
 
     /**

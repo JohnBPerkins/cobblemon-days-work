@@ -14,8 +14,8 @@ on the ground and planters run out of seeds.
 - **Restock troughs.** When a trough has less than 16 feed left, they bring it a stack of food from
   a chest. That's any chest in reach, so keep food you want for yourself out of their way.
 
-Workers use chests and trapped chests; barrels and modded storage aren't supported yet. A
-transporter's inventory opens from its interact wheel, like a chest.
+Workers use chests, trapped chests, barrels, shulker boxes, and most other mods' chests and
+barrels, but not ender chests. A transporter's inventory opens from its interact wheel, like a chest.
 
 ## Levels
 

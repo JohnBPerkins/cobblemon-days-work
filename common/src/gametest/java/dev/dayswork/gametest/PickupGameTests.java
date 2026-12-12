@@ -20,13 +20,16 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.AABB;
 
@@ -105,7 +108,7 @@ public class PickupGameTests {
     }
 
     private static int inChest(GameTestHelper helper, BlockPos rel, Item item) {
-        var chest = (ChestBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(rel));
+        var chest = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(rel));
         int count = 0;
         for (int i = 0; i < chest.getContainerSize(); i++) {
             if (chest.getItem(i).is(item)) {
@@ -494,6 +497,74 @@ public class PickupGameTests {
             helper.assertTrue(signalWhenDelivered[0] > 0, "a signal as the wheat went in: " + signalWhenDelivered[0]);
             helper.assertValueEqual(signal(helper, chest), 0, "no signal once it's shut");
         });
+    }
+
+    @GameTest(template = Templates.EMPTY, batch = "deliver_lid", timeoutTicks = 600)
+    public void aBarrelIsOpenWhileATransporterDeliversToItAndClosesAfter(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        BlockPos barrel = new BlockPos(5, 1, 5);
+        helper.setBlock(barrel, Blocks.BARREL.defaultBlockState().setValue(BarrelBlock.FACING, Direction.UP));
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, TRANSPORTER);
+        carrying(pidgey, new ItemStack(Items.WHEAT, 8));
+        int[] openWhenDelivered = {-1};
+        helper.onEachTick(() -> {
+            if (openWhenDelivered[0] < 0 && inChest(helper, barrel, Items.WHEAT) > 0) {
+                openWhenDelivered[0] = barrelOpen(helper, barrel) ? 1 : 0;
+            }
+        });
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(openWhenDelivered[0], 1, "open as the wheat went in");
+            helper.assertFalse(barrelOpen(helper, barrel), "open afterwards");
+        });
+    }
+
+    private static boolean barrelOpen(GameTestHelper helper, BlockPos rel) {
+        return helper.getBlockState(rel).getValue(BarrelBlock.OPEN);
+    }
+
+    @GameTest(template = Templates.EMPTY, batch = "deliver_shulker", timeoutTicks = 600)
+    public void aShulkerBoxIsOpenWhileATransporterDeliversToItAndClosesAfter(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        BlockPos box = new BlockPos(5, 1, 5);
+        helper.setBlock(box, Blocks.SHULKER_BOX);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, TRANSPORTER);
+        carrying(pidgey, new ItemStack(Items.WHEAT, 8));
+        int[] openWhenDelivered = {-1};
+        helper.onEachTick(() -> {
+            if (openWhenDelivered[0] < 0 && inChest(helper, box, Items.WHEAT) > 0) {
+                openWhenDelivered[0] = shulkerBox(helper, box).isClosed() ? 0 : 1;
+            }
+        });
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(openWhenDelivered[0], 1, "open as the wheat went in");
+            helper.assertTrue(shulkerBox(helper, box).isClosed(), "shut afterwards");
+        });
+    }
+
+    @GameTest(template = Templates.EMPTY, batch = "deliver_shulker", timeoutTicks = 800)
+    public void aShulkerBoxIsntPutInAShulkerBox(GameTestHelper helper) {
+        // As a player can't: it goes past the nearer shulker box to the chest
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        BlockPos box = new BlockPos(3, 1, 3);
+        BlockPos chest = new BlockPos(7, 1, 7);
+        helper.setBlock(box, Blocks.SHULKER_BOX);
+        helper.setBlock(chest, Blocks.CHEST);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, TRANSPORTER);
+        carrying(pidgey, new ItemStack(Items.RED_SHULKER_BOX));
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(inChest(helper, chest, Items.RED_SHULKER_BOX), 1, "in the chest");
+            helper.assertTrue(shulkerBox(helper, box).isEmpty(), "the shulker box is still empty");
+        });
+    }
+
+    private static ShulkerBoxBlockEntity shulkerBox(GameTestHelper helper, BlockPos rel) {
+        return (ShulkerBoxBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(rel));
     }
 
     /** The redstone signal a block gives off upwards, as a trapped chest powers what's on it. */

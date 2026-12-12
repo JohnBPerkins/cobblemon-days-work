@@ -59,7 +59,7 @@ public class JobGameTests {
             String what = block + " ";
             helper.assertTrue(JobChecks.canNeverBeWork(state), what + "counts as never work");
             helper.assertFalse(state.is(JobBlockTags.FURNACES), what + "is a furnace");
-            helper.assertFalse(JobChecks.isChest(state), what + "is a chest");
+            helper.assertFalse(JobChecks.isStorage(state), what + "is storage");
             helper.assertFalse(TreeDetector.isTreeBlock(state), what + "is part of a tree");
             helper.assertTrue(CropAdapter.attachedFruitPos(state, abs) == null, what + "has a fruit");
             helper.assertFalse(CropAdapter.isFullyGrown(helper.getLevel(), abs), what + "is a ripe crop");
@@ -102,12 +102,15 @@ public class JobGameTests {
         expected.put(Items.NETHER_QUARTZ_ORE, EnumSet.of(Suitability.MINING, Suitability.NETHER));
         expected.put(Items.CHEST, EnumSet.of(Suitability.TRANSPORTING));
         expected.put(Items.TRAPPED_CHEST, EnumSet.of(Suitability.TRANSPORTING));
+        expected.put(Items.BARREL, EnumSet.of(Suitability.TRANSPORTING));
+        expected.put(Items.SHULKER_BOX, EnumSet.of(Suitability.TRANSPORTING));
+        expected.put(Items.RED_SHULKER_BOX, EnumSet.of(Suitability.TRANSPORTING));
         expected.put(
                 BuiltInRegistries.ITEM.get(dev.dayswork.DaysWork.id("oak_trough")),
                 EnumSet.of(Suitability.TRANSPORTING));
         // Nothing Pokémon work on
         expected.put(Items.STONE, EnumSet.noneOf(Suitability.class));
-        expected.put(Items.BARREL, EnumSet.noneOf(Suitability.class));
+        expected.put(Items.ENDER_CHEST, EnumSet.noneOf(Suitability.class)); // each player's own
         expected.put(Items.PUMPKIN, EnumSet.noneOf(Suitability.class)); // only as a stem's fruit
         expected.put(Items.AMETHYST_SHARD, EnumSet.noneOf(Suitability.class));
         expected.forEach(
