@@ -9,6 +9,7 @@ import dev.dayswork.crystal.CrystalAdapter;
 import dev.dayswork.crystal.MiningTool;
 import dev.dayswork.job.JobPool.JobKey;
 import dev.dayswork.job.WorkerRegistry.WorkerInfo;
+import dev.dayswork.ore.WildOre;
 import dev.dayswork.station.BrewingStandHelper;
 import dev.dayswork.station.ChestHelper;
 import dev.dayswork.station.FurnaceHelper;
@@ -584,8 +585,8 @@ final class JobScanner {
             return JobRecord.of(JobType.MINE_CRYSTAL, pos, now);
         }
 
-        // A boulder's block, at its top (Mining): the only blocks a miner breaks. A wooden
-        // pickaxe gets nothing from most ores, so those wait for a miner of level 2 or more.
+        // A boulder's block, at its top (Mining). A wooden pickaxe gets nothing from most ores, so
+        // those wait for a miner of level 2 or more.
         if (level instanceof ServerLevel serverLevel
                 && Boulders.get(serverLevel).isMinable(pos, state)) {
             return JobRecord.of(
@@ -594,6 +595,12 @@ final class JobScanner {
                     now,
                     JobType.MINE_BOULDER.requiredSuitabilities(),
                     MiningTool.levelToHarvest(state));
+        }
+
+        // Ore in the world open to the air (Mining; a Nether ore Nether work too), the same wait
+        // for a diamond pickaxe. A boulder's ore isn't, even uncovered: it's mined from the top.
+        if (WildOre.isMinable(level, pos, state)) {
+            return JobRecord.of(JobType.MINE_ORE, pos, now, WildOre.skillsFor(state), MiningTool.levelToHarvest(state));
         }
 
         return null;

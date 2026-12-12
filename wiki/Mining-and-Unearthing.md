@@ -2,8 +2,8 @@
 
 Workers never dig into your world. Instead, **Unearthing** workers (Rock types, and Groudon) raise
 **boulders** out of open ground, and **Mining** workers (Ground and Fighting types) break them up,
-along with crystals. A boulder is ordinary stone and sometimes ore, so it drops what those blocks
-drop, and you can mine it yourself too.
+along with crystals and [ore they can see](#mining-ore). A boulder is ordinary stone and sometimes
+ore, so it drops what those blocks drop, and you can mine it yourself too.
 
 ## Raising boulders
 
@@ -36,6 +36,12 @@ Crystals you've placed as decoration are left alone.
 - **Tumblestone clusters** of every colour. The worker puts a new tumblestone back in its place,
   which grows again with lava or a magma block next to it.
 - **Type gem clusters** at their last stage. Gem blocks and crystal cores are never mined.
+
+## Mining ore
+
+Miners also mine ore they can see in the world, in caves and on cliffs, breaking only the ore
+block. A miner has to reach the ore with its body, so ore high up a wall is left for a taller one.
+Nether ores need [Nether Work](Nether-Work) as well.
 
 ## Levels
 

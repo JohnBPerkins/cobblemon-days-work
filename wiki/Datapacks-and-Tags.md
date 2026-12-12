@@ -94,6 +94,23 @@ the brewing stand. A modded block needs a brewing stand block entity to work (on
 says Kindling in its tooltip). Add to it as to the furnaces tag, in
 `data/dayswork/tags/block/brewing_stands.json`.
 
+## `#dayswork:ores`
+
+The ores [Mining](Mining-and-Unearthing#mining-ore) workers mine: by default vanilla's, and the
+common `#c:ores` tag. In `data/dayswork/tags/block/ores.json`.
+
+## `#dayswork:nether_ores`
+
+The ores that need [Nether Work](Nether-Work) as well as Mining. In
+`data/dayswork/tags/block/nether_ores.json`.
+
+## `#dayswork:storage`
+
+The storage [Transporting](Transporting) workers deliver to and take seeds and food from: by
+default chests, trapped chests, barrels, shulker boxes, and the common `#c:chests/wooden` and
+`#c:barrels` tags. A modded block needs to be a container to work. In
+`data/dayswork/tags/block/storage.json`.
+
 ## Boulders
 
 What the boulders [Unearthing](Mining-and-Unearthing) workers raise are made of comes from one

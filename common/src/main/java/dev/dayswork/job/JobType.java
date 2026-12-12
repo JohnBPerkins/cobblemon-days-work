@@ -45,9 +45,13 @@ public enum JobType {
 
     // Mining: crystals that grow back (see dev.dayswork.crystal.CrystalAdapter)
     MINE_CRYSTAL(Suitability.MINING, 7),
-    // Mining: a block of a boulder Unearthing raised (see dev.dayswork.boulder.Boulders), the
-    // only blocks a miner breaks; nothing in the world itself is mined
+    // Mining: a block of a boulder Unearthing raised (see dev.dayswork.boulder.Boulders), mined
+    // from its top down
     MINE_BOULDER(Suitability.MINING, 7),
+    // Mining: ore in the world open to the air, in a cave or on a cliff (see
+    // dev.dayswork.ore.WildOre): only the ore, never the stone round it. Nether ores are Nether
+    // work too
+    MINE_ORE(Suitability.MINING, 7),
 
     // Unearthing: raise a boulder for miners on open ground, one standing at a time for each
     // worker (see dev.dayswork.boulder). Made for the worker as it's handed out (JobAssigner), with

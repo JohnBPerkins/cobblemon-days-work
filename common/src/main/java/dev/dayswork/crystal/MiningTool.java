@@ -8,6 +8,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -72,17 +73,31 @@ public final class MiningTool {
     }
 
     /**
+     * Whether a block can be broken at all: not bedrock, a barrier, an end portal frame or anything
+     * else no player can break. Tags (another mod's {@code #c:ores}) and datapacks (a boulder kind's
+     * blocks) say what's mined, and can name such a block; it's never mined.
+     */
+    public static boolean isBreakable(BlockGetter level, BlockPos pos, BlockState state) {
+        return state.getDestroySpeed(level, pos) >= 0;
+    }
+
+    /**
      * Break the block at {@code pos} as {@code miner}, as a player breaking it with {@code tool}
      * would: it goes (its particles, sound and game event), then its loot is rolled with the tool in
-     * hand, with the experience an ore gives.
+     * hand, with the experience an ore gives. Never a block that can't be broken
+     * ({@link #isBreakable}): returns whether it broke it.
      */
-    public static void breakWith(Level level, BlockPos pos, @Nullable Entity miner, ItemStack tool) {
+    public static boolean breakWith(Level level, BlockPos pos, @Nullable Entity miner, ItemStack tool) {
         BlockState state = level.getBlockState(pos);
+        if (!isBreakable(level, pos, state)) {
+            return false;
+        }
         BlockEntity blockEntity = level.getBlockEntity(pos);
         level.destroyBlock(pos, false, miner);
         if (level instanceof ServerLevel serverLevel) {
             Block.dropResources(state, serverLevel, pos, blockEntity, miner, tool);
         }
+        return true;
     }
 
     // A wooden pickaxe, never changed, so shared. In a class of its own so it's only made when it's

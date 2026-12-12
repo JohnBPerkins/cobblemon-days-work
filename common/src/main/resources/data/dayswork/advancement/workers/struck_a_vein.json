@@ -1,0 +1,25 @@
+{
+  "parent": "dayswork:workers/rock_collector",
+  "display": {
+    "icon": {
+      "id": "minecraft:iron_ore"
+    },
+    "title": {
+      "translate": "advancements.dayswork.struck_a_vein.title"
+    },
+    "description": {
+      "translate": "advancements.dayswork.struck_a_vein.description"
+    },
+    "frame": "task"
+  },
+  "criteria": {
+    "job": {
+      "trigger": "dayswork:worker_job",
+      "conditions": {
+        "jobs": [
+          "mine_ore"
+        ]
+      }
+    }
+  }
+}

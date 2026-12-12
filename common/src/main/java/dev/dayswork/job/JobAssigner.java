@@ -927,6 +927,11 @@ final class JobAssigner {
         if (entity == null) {
             return new WorkerPathfinder.Result(Reach.UNKNOWN, null);
         }
+        // On the tile already: nothing to walk, even where the planner wouldn't send its body (a
+        // miner on the ore it digs down into, in a tight spot)
+        if (entity.onGround() && entity.blockPosition().equals(standPos)) {
+            return new WorkerPathfinder.Result(Reach.YES, null);
+        }
         if (WorkerPathfinder.handles(entity)) {
             // A far or high-up trip it can fly is flown (see WorkerFlight): nothing to plan, the sky's
             // clear. So is a near one there's no walking.
