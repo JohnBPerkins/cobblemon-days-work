@@ -3,6 +3,7 @@ package dev.dayswork.gametest;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import dev.dayswork.DaysWork;
 import dev.dayswork.advancement.WorkerAdvancements;
+import dev.dayswork.job.JobType;
 import dev.dayswork.mood.Mood;
 import dev.dayswork.worker.WorkerState;
 import dev.dayswork.worker.WorkerStateManager;
@@ -10,11 +11,13 @@ import java.util.List;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.ServerAdvancementManager;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
@@ -134,6 +137,32 @@ public class AdvancementGameTests {
             helper.assertTrue(has(helper, owner, "rain_dance"), "watering: Rain Dance");
             helper.assertFalse(has(helper, owner, "timber"), "it hasn't felled a tree");
         });
+    }
+
+    @GameTest(template = Templates.EMPTY, batch = "advancement_delivery", timeoutTicks = 200)
+    public void deliveringToStorageIsASpecialDeliveryAndToATroughIsnt(GameTestHelper helper) {
+        Workers.isolate(helper);
+        ServerPlayer owner = Workers.owner(helper, START);
+        Pokemon pokemon = Workers.sendOut(helper, owner, SQUIRTLE, START).getPokemon();
+        BlockPos at = helper.absolutePos(new BlockPos(4, 1, 4));
+        String name = "special_delivery";
+        AdvancementHolder delivery = advancement(helper, name);
+
+        WorkerAdvancements.jobDone(
+                pokemon,
+                helper.getLevel(),
+                JobType.DELIVER_ITEMS,
+                at,
+                BuiltInRegistries.BLOCK.get(DaysWork.id("oak_trough")).defaultBlockState(),
+                1);
+        helper.assertFalse(has(helper, owner, name), "a trough isn't storage");
+        for (Block storage : List.of(Blocks.CHEST, Blocks.TRAPPED_CHEST, Blocks.BARREL, Blocks.BLUE_SHULKER_BOX)) {
+            WorkerAdvancements.jobDone(
+                    pokemon, helper.getLevel(), JobType.DELIVER_ITEMS, at, storage.defaultBlockState(), 1);
+            helper.assertTrue(has(helper, owner, name), "delivered to " + storage);
+            owner.getAdvancements().revoke(delivery, "job");
+        }
+        helper.succeed();
     }
 
     @GameTest(template = Templates.EMPTY, batch = "advancement_workers", timeoutTicks = 200)
