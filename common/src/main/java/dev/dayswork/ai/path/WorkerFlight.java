@@ -1,9 +1,11 @@
 package dev.dayswork.ai.path;
 
 import com.cobblemon.mod.common.entity.OmniPathingEntity;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.Level;
@@ -37,6 +39,8 @@ public final class WorkerFlight {
     private static final double OVER_IT = 0.5;
     /** Allowance for a flight, on top of the time the distance takes at {@link #BLOCKS_PER_TICK}. */
     private static final int SPARE_TICKS = 100;
+    /** The furthest apart (across, in blocks) the steps are that the way is looked at, for how high to fly. */
+    private static final double STEP = 0.25;
     /** The slowest a flight is expected to go (blocks a tick), for how long it's given. */
     private static final double BLOCKS_PER_TICK = 0.1;
 
@@ -272,8 +276,10 @@ public final class WorkerFlight {
     }
 
     /**
-     * How high to fly from where the mob is to {@code goal}, along the straight way across: the
-     * tops of the ground along it, a step (at most a block) apart, and either side of it.
+     * How high to fly from where the mob is to {@code goal}, along the straight way across: at each
+     * of even steps {@link #STEP} or less apart, the highest top of the ground its body passes over
+     * on the way to the step before and after. Only under its body: anything a block beside the way
+     * (the chest beside its tile, say) kept it up over its tile, and it came straight down from there.
      */
     private static FlightProfile profile(Mob mob, BlockPos goal) {
         Level level = mob.level();
@@ -282,22 +288,26 @@ public final class WorkerFlight {
         double toX = goal.getX() + 0.5;
         double toZ = goal.getZ() + 0.5;
         double length = Math.sqrt((toX - fromX) * (toX - fromX) + (toZ - fromZ) * (toZ - fromZ));
-        int steps = Math.max(1, (int) Math.ceil(length));
+        int steps = Math.max(1, (int) Math.ceil(length / STEP));
+        double half = mob.getBbWidth() / 2.0 - 1.0e-3;
         int[] tops = new int[steps + 1];
-        for (int i = 0; i <= steps; i++) {
-            double t = (double) i / steps;
-            int x = (int) Math.floor(fromX + (toX - fromX) * t);
-            int z = (int) Math.floor(fromZ + (toZ - fromZ) * t);
-            // Either side of the line too: its body is wider than a point
+        Arrays.fill(tops, Integer.MIN_VALUE);
+        for (int i = 0; i < steps; i++) {
+            double x0 = fromX + (toX - fromX) * i / steps;
+            double z0 = fromZ + (toZ - fromZ) * i / steps;
+            double x1 = fromX + (toX - fromX) * (i + 1) / steps;
+            double z1 = fromZ + (toZ - fromZ) * (i + 1) / steps;
+            // Every block its body is over, from this step to the next
             int top = Integer.MIN_VALUE;
-            for (int ox = -1; ox <= 1; ox++) {
-                for (int oz = -1; oz <= 1; oz++) {
-                    top = Math.max(top, level.getHeight(Heightmap.Types.MOTION_BLOCKING, x + ox, z + oz));
+            for (int x = Mth.floor(Math.min(x0, x1) - half); x <= Mth.floor(Math.max(x0, x1) + half); x++) {
+                for (int z = Mth.floor(Math.min(z0, z1) - half); z <= Mth.floor(Math.max(z0, z1) + half); z++) {
+                    top = Math.max(top, level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z));
                 }
             }
-            tops[i] = top;
+            tops[i] = Math.max(tops[i], top);
+            tops[i + 1] = Math.max(tops[i + 1], top);
         }
-        // It lands on its tile, however low what's beside it
+        // It lands on its tile
         tops[steps] = Math.max(tops[steps], goal.getY());
         return FlightProfile.over(tops, length);
     }

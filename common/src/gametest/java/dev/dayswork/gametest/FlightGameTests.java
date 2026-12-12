@@ -97,6 +97,38 @@ public class FlightGameTests {
         });
     }
 
+    @GameTest(template = Templates.ARENA, batch = "flight_beside", timeoutTicks = 800)
+    public void aWorkerLandsAtASlantBesideSomethingTallOffItsWay(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        // Pillars either side of its tile, off the way it comes in on (from the corner, across)
+        for (int y = 1; y <= 3; y++) {
+            helper.setBlock(new BlockPos(13, y, 15), Blocks.STONE);
+            helper.setBlock(new BlockPos(15, y, 13), Blocks.STONE);
+        }
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(14, 1, 14), new ItemStack(Items.WHEAT, 4));
+        double floor = helper.absolutePos(START).getY();
+        // Where it was when it last was 2 up, and where it landed
+        double[] slant = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+        helper.onEachTick(() -> {
+            if (pidgey.getY() - floor >= SLANT_UP) {
+                slant[0] = pidgey.getX();
+                slant[1] = pidgey.getZ();
+            } else if (!Double.isNaN(slant[0]) && Double.isNaN(slant[2]) && !pidgey.isFlying()) {
+                slant[2] = pidgey.getX();
+                slant[3] = pidgey.getZ();
+            }
+        });
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(carried(pidgey, Items.WHEAT), 4, WHEAT_CARRIED);
+            helper.assertTrue(!Double.isNaN(slant[2]), "landed");
+            double landing = Math.hypot(slant[2] - slant[0], slant[3] - slant[1]);
+            helper.assertTrue(landing >= 1, "it came straight down (" + landing + " across from 2 up)");
+        });
+    }
+
     @GameTest(template = Templates.ARENA, batch = "flight_retarget", timeoutTicks = 800)
     public void aWorkerWhoseTileMovesNearItMidFlightFliesOnDownToIt(GameTestHelper helper) {
         Workers.isolate(helper);

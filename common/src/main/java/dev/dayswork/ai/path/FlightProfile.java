@@ -93,7 +93,7 @@ final class FlightProfile {
         double bestAhead = length - here;
         double bestHeight = Math.min(heights[heights.length - 1], ceiling);
         double bestSlope = Double.NEGATIVE_INFINITY;
-        for (int i = 0; i < heights.length; i++) {
+        for (int i = (int) (here / step); i < heights.length; i++) {
             double ahead = i * step - here;
             if (ahead <= HERE) {
                 continue;
