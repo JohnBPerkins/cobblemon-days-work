@@ -14,6 +14,7 @@ accessible	field	net/minecraft/world/level/block/entity/BrewingStandBlockEntity	
 # recomputing doesn't swap it for one of Cobblemon's. (Used by dev.dayswork.ai.path.WorkerNavigator.)
 accessible	field	net/minecraft/world/entity/ai/navigation/PathNavigation	targetPos	Lnet/minecraft/core/BlockPos;
 
-# A chest's count of who has it open, so a worker at one can be counted as a player is and its lid
-# lifts. (Used by dev.dayswork.station.ChestHelper, see ContainerOpenersCounterMixin.)
+# A chest's and a barrel's count of who has it open, so a worker at one can be counted as a player
+# is and it opens. (Used by dev.dayswork.station.ChestHelper, see ContainerOpenersCounterMixin.)
 accessible	field	net/minecraft/world/level/block/entity/ChestBlockEntity	openersCounter	Lnet/minecraft/world/level/block/entity/ContainerOpenersCounter;
+accessible	field	net/minecraft/world/level/block/entity/BarrelBlockEntity	openersCounter	Lnet/minecraft/world/level/block/entity/ContainerOpenersCounter;

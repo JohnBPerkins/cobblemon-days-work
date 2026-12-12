@@ -18,7 +18,8 @@
       "conditions": {
         "jobs": [
           "deliver_items"
-        ]
+        ],
+        "blocks": "#dayswork:storage"
       }
     }
   }

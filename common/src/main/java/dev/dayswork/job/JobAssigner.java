@@ -321,7 +321,7 @@ final class JobAssigner {
                 continue;
             }
             // The cached position may be up to one scan old, so re-check it's still a chest
-            if (JobChecks.isChest(level.getBlockState(chestPos))
+            if (JobChecks.isStorage(level.getBlockState(chestPos))
                     && ChestHelper.canAcceptItems(level, chestPos, firstItem)) {
                 chests.add(chestPos);
             }
