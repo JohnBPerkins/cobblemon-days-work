@@ -15,8 +15,7 @@ on the ground and planters run out of seeds.
   a chest. That's any chest in reach, so keep food you want for yourself out of their way.
 
 Workers use chests, trapped chests, barrels, shulker boxes, and most other mods' chests and
-barrels, but not ender chests. They never put a shulker box inside a shulker box. A transporter's
-inventory opens from its interact wheel, like a chest.
+barrels, but not ender chests. A transporter's inventory opens from its interact wheel, like a chest.
 
 ## Levels
 

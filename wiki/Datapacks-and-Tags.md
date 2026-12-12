@@ -106,10 +106,8 @@ The ores that need [Nether Work](Nether-Work) as well as Mining. In
 
 ## `#dayswork:storage`
 
-The storage [Transporting](Transporting) workers deliver to and take seeds and food from: by
-default chests, trapped chests, barrels, shulker boxes, and the common `#c:chests/wooden` and
-`#c:barrels` tags. A modded block needs to be a container to work. In
-`data/dayswork/tags/block/storage.json`.
+The storage [Transporting](Transporting) workers use: by default chests, barrels, shulker boxes,
+and the common `#c:chests/wooden` and `#c:barrels` tags. In `data/dayswork/tags/block/storage.json`.
 
 ## Boulders
 
