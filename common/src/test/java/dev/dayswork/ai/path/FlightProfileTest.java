@@ -1,6 +1,7 @@
 package dev.dayswork.ai.path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -8,103 +9,188 @@ import org.junit.jupiter.api.Test;
 
 class FlightProfileTest {
     private static final double EPS = 1.0e-9;
+    private static final double STEP = 0.25;
+    private static final double GROUND = 64;
 
-    private static int[] flat(int n, int top) {
-        int[] tops = new int[n];
-        Arrays.fill(tops, top);
+    /** Flat ground {@code length} blocks across, sampled every {@link #STEP}. */
+    private static double[] flat(double length) {
+        double[] tops = new double[(int) Math.round(length / STEP) + 1];
+        Arrays.fill(tops, GROUND);
         return tops;
     }
 
-    @Test
-    void overFlatGroundItLeavesAndLandsAtASlantAndCrossesWithRoomToSpare() {
-        FlightProfile profile = FlightProfile.over(flat(11, 64), 10);
-        double[] expected = {64, 65, 66, 67, 67, 67, 67, 67, 66, 65, 64};
-        for (int i = 0; i <= 10; i++) {
-            assertEquals(expected[i], profile.heightAt(i), EPS, "at " + i);
+    /** Something {@code high} above the ground on it from {@code from} to {@code to} blocks along. */
+    private static void put(double[] tops, double from, double to, double high) {
+        for (int i = (int) Math.round(from / STEP); i <= (int) Math.round(to / STEP); i++) {
+            tops[i] = GROUND + high;
         }
-        assertEquals(64 + FlightProfile.CLEARANCE, profile.peak(), EPS);
     }
 
-    @Test
-    void aShortHopGoesNoHigherThanItsSlantsMeet() {
-        FlightProfile profile = FlightProfile.over(flat(5, 64), 4);
-        assertEquals(66, profile.peak(), EPS);
+    private static FlightProfile over(double[] tops, double startY) {
+        return FlightProfile.over(tops, (tops.length - 1) * STEP, startY);
     }
 
-    @Test
-    void itClimbsNoSteeperThanItHasToOverSomethingTallOnTheWay() {
-        int[] tops = flat(21, 64);
-        tops[10] = 74; // a pillar 10 high halfway
-        FlightProfile profile = FlightProfile.over(tops, 20);
-        assertEquals(77, profile.heightAt(10), EPS);
-        for (int i = 0; i < 20; i++) {
-            double slope = Math.abs(profile.heightAt(i + 1) - profile.heightAt(i));
-            assertTrue(slope <= FlightProfile.CLIMB + EPS, "too steep from " + i + ": " + slope);
+    /** The steepest it climbs (positive) or comes down (negative) between samples, blocks up a block across. */
+    private static double steepest(FlightProfile profile, boolean up) {
+        double steepest = 0;
+        for (double along = 0; along + STEP <= profile.length() + EPS; along += STEP) {
+            double slope = (profile.heightAt(along + STEP) - profile.heightAt(along)) / STEP;
+            steepest = up ? Math.max(steepest, slope) : Math.min(steepest, slope);
         }
-        // Straight off the ground there's no room: from its start it has to go straight up a way
-        assertEquals(67, profile.heightAt(0), EPS);
+        return steepest;
+    }
+
+    private static void assertClears(FlightProfile profile, double... tops) {
+        for (int i = 0; i < tops.length; i++) {
+            assertTrue(profile.heightAt(i * STEP) >= tops[i] - EPS, "under what's below it at " + i * STEP);
+        }
     }
 
     @Test
-    void itLandsOnItsTileFromAboveWhatsBesideIt() {
-        int[] tops = flat(11, 64);
-        tops[10] = 70; // a pillar to land on
-        tops[9] = 70; // the pillar seen beside the way, as wide as its body
-        FlightProfile profile = FlightProfile.over(tops, 10);
-        assertEquals(70, profile.heightAt(10), EPS);
-        assertEquals(71, profile.heightAt(9), EPS);
+    void overFlatGroundItClimbsCrossesWithRoomToSpareAndComesDownAllAtASlant() {
+        FlightProfile profile = over(flat(40), GROUND);
+        assertEquals(GROUND, profile.heightAt(0), EPS);
+        assertEquals(GROUND, profile.heightAt(40), EPS);
+        assertEquals(GROUND + FlightProfile.CLEARANCE, profile.peak(), EPS);
+        assertEquals(GROUND + FlightProfile.CLEARANCE, profile.heightAt(20), EPS);
+        assertTrue(steepest(profile, true) <= FlightProfile.UP + EPS);
+        assertTrue(steepest(profile, false) >= -FlightProfile.DOWN - EPS);
     }
 
     @Test
-    void onTheGroundItHeadsUpAndAcrossAtTheSlant() {
-        FlightProfile profile = FlightProfile.over(flat(11, 64), 10);
-        double[] aim = profile.aim(0, 64, Double.POSITIVE_INFINITY);
-        assertEquals(FlightProfile.LOOK_AHEAD, aim[0], EPS);
-        assertEquals(64 + FlightProfile.LOOK_AHEAD * FlightProfile.CLIMB, aim[1], EPS);
+    void itLevelsOffAsItLands() {
+        FlightProfile profile = over(flat(40), GROUND);
+        double lastBlock = profile.heightAt(39) - profile.heightAt(40);
+        double fourOut = profile.heightAt(35) - profile.heightAt(36);
+        assertTrue(
+                lastBlock < 0.5 * fourOut,
+                "as steep onto its tile (" + lastBlock + ") as further out (" + fourOut + ")");
+        assertTrue(lastBlock > 0, "not coming down onto its tile");
     }
 
     @Test
-    void wellBelowTheWayHereItGoesStraightUp() {
-        int[] tops = flat(11, 64);
-        tops[0] = 70; // a wall right beside its start
-        FlightProfile profile = FlightProfile.over(tops, 10);
-        double[] aim = profile.aim(0, 64, Double.POSITIVE_INFINITY);
-        assertEquals(0, aim[0], EPS);
-        assertEquals(70, aim[1], EPS);
+    void aShortHopGoesNoHigherThanItsClimbMeetsItsWayDown() {
+        FlightProfile profile = over(flat(4), GROUND);
+        assertTrue(profile.peak() > GROUND + 0.5, "doesn't leave the ground");
+        assertTrue(profile.peak() < GROUND + FlightProfile.CLEARANCE - 1, "as high as a long flight");
     }
 
     @Test
-    void itHeadsForWhatNeedsTheSteepestClimbSoItClearsEverythingBefore() {
-        int[] tops = flat(11, 64);
-        tops[2] = 67; // something near, then lower ground before the end of its look ahead
-        FlightProfile profile = FlightProfile.over(tops, 10);
-        double[] aim = profile.aim(1, profile.heightAt(1), Double.POSITIVE_INFINITY);
-        assertEquals(1, aim[0], EPS);
-        assertEquals(profile.heightAt(2), aim[1], EPS);
+    void oneInTheAirAlreadyHoldsItsHeightForAHopAndClimbsForATrip() {
+        double startY = GROUND + 0.4;
+        FlightProfile hop = over(flat(FlightProfile.HOP), startY);
+        assertEquals(startY, hop.peak(), EPS);
+        assertEquals(GROUND, hop.heightAt(FlightProfile.HOP), EPS);
+
+        FlightProfile trip = over(flat(40), startY);
+        assertEquals(GROUND + FlightProfile.CLEARANCE, trip.peak(), EPS);
     }
 
     @Test
-    void underACeilingItFliesNoHigher() {
-        FlightProfile profile = FlightProfile.over(flat(11, 64), 10);
-        double[] aim = profile.aim(2, 65.5, 65.5);
-        assertEquals(FlightProfile.LOOK_AHEAD, aim[0], EPS);
-        assertEquals(65.5, aim[1], EPS);
-        // And doesn't go straight up for it, held down below the way
-        assertTrue(profile.aim(3, 65.5, 65.5)[0] > 0);
+    void fromHigherThanItsWayItComesDownToItAtASlant() {
+        double startY = GROUND + 10;
+        FlightProfile profile = over(flat(40), startY);
+        assertEquals(startY, profile.heightAt(0), EPS);
+        assertEquals(startY, profile.peak(), EPS);
+        assertTrue(steepest(profile, false) >= -FlightProfile.DIVE - EPS);
+        assertEquals(GROUND + FlightProfile.CLEARANCE, profile.heightAt(20), EPS);
     }
 
     @Test
-    void fromUpHighItComesDownNoSteeperThanTheSlant() {
-        FlightProfile profile = FlightProfile.over(flat(11, 64), 10);
-        double[] aim = profile.aim(0, 80, Double.POSITIVE_INFINITY);
-        assertEquals(80 - aim[0] * FlightProfile.CLIMB, aim[1], EPS);
+    void aFenceBeforeItsTileHasItsWholeWayDownSteeperNotADropBehindTheFence() {
+        double[] tops = flat(40);
+        put(tops, 36, 37, 1.5); // 3 to 4 blocks out
+        FlightProfile profile = over(tops, GROUND);
+        assertClears(profile, tops);
+        assertTrue(profile.heightAt(37) >= GROUND + 1.5 + FlightProfile.MARGIN - EPS, "not clear of the fence");
+        assertTrue(
+                steepest(profile, false) >= -FlightProfile.STEEPER * FlightProfile.DOWN - EPS,
+                "drops behind the fence: " + steepest(profile, false));
     }
 
     @Test
-    void nearTheEndItHeadsForItsTile() {
-        FlightProfile profile = FlightProfile.over(flat(11, 64), 10);
-        double[] aim = profile.aim(9, 65, Double.POSITIVE_INFINITY);
-        assertEquals(1, aim[0], EPS);
-        assertEquals(64, aim[1], EPS);
+    void aFenceAfterItsStartHasItsWholeClimbSteeperNotAWallOfOne() {
+        double[] tops = flat(40);
+        put(tops, 1.5, 2.25, 1.5);
+        FlightProfile profile = over(tops, GROUND);
+        assertClears(profile, tops);
+        assertTrue(
+                steepest(profile, true) <= FlightProfile.STEEPER * FlightProfile.UP + EPS,
+                "a wall of a climb: " + steepest(profile, true));
+        assertTrue(steepest(profile, true) > FlightProfile.UP + EPS, "no steeper for the fence");
+    }
+
+    @Test
+    void whatTheresNoRoomToClearGentlyItGoesOverAsSteepAsItTakes() {
+        double[] tops = flat(40);
+        put(tops, 0.5, 1.5, 6); // a wall beside its start
+        put(tops, 38.5, 39.5, 6); // and one beside its tile
+        FlightProfile profile = over(tops, GROUND);
+        assertClears(profile, tops);
+        assertTrue(steepest(profile, true) <= FlightProfile.STEEP + EPS);
+        assertTrue(steepest(profile, false) >= -FlightProfile.STEEP - EPS);
+        // Straight up from where it is, and straight down onto its tile: there's no slant that
+        // clears the walls
+        assertTrue(profile.heightAt(0) > GROUND + 4, "starts under the wall beside it");
+        assertTrue(profile.heightAt(40) > GROUND + 4, "comes in under the wall beside its tile");
+        // Over each wall it flies on from up there: not back down behind the one, to climb again,
+        // or down before the other, to climb over it
+        assertUpThenDown(profile, 0, 20);
+        assertUpThenDown(profile, 20, 40);
+    }
+
+    /** Between these it climbs (or stays level), then comes down (or stays level): once, not down and up again. */
+    private static void assertUpThenDown(FlightProfile profile, double from, double to) {
+        boolean comingDown = false;
+        for (double along = from; along + STEP <= to + EPS; along += STEP) {
+            double change = profile.heightAt(along + STEP) - profile.heightAt(along);
+            assertFalse(comingDown && change > EPS, "climbs again at " + along);
+            comingDown |= change < -EPS;
+        }
+    }
+
+    @Test
+    void itLandsOnTopOfAPillar() {
+        double[] tops = flat(20);
+        tops[tops.length - 1] = GROUND + 6;
+        FlightProfile profile = over(tops, GROUND);
+        assertEquals(GROUND + 6, profile.heightAt(20), EPS);
+        assertTrue(profile.heightAt(19) > GROUND + 6, "comes up at its tile from below");
+    }
+
+    @Test
+    void theWayDownIsLevelAtItsTileAndASlantFurtherOut() {
+        assertEquals(0, FlightProfile.landing(0), EPS);
+        assertEquals(FlightProfile.TOUCH_DOWN, FlightProfile.landing(1.0e-6) / 1.0e-6, 1.0e-3);
+        double out = FlightProfile.FLARE + 2;
+        assertEquals(FlightProfile.DOWN, FlightProfile.landing(out + 1) - FlightProfile.landing(out), EPS);
+        // No step where the levelling off starts
+        assertEquals(
+                FlightProfile.landing(FlightProfile.FLARE),
+                FlightProfile.landing(FlightProfile.FLARE + 1.0e-9),
+                1.0e-6);
+    }
+
+    @Test
+    void aRunIsClearOfWhatASteeperClimbOrWayDownGetsOver() {
+        double[] run = flat(5);
+        assertTrue(FlightProfile.climbsOver(run, STEP, GROUND));
+        assertTrue(FlightProfile.landsOver(run, STEP, GROUND));
+
+        double[] fenceFarOut = flat(5);
+        put(fenceFarOut, 3, 3.5, 1.5);
+        assertTrue(FlightProfile.climbsOver(fenceFarOut, STEP, GROUND));
+        assertTrue(FlightProfile.landsOver(fenceFarOut, STEP, GROUND));
+
+        double[] fenceNear = flat(5);
+        put(fenceNear, 0.75, 1, 1.5);
+        assertFalse(FlightProfile.climbsOver(fenceNear, STEP, GROUND));
+        assertFalse(FlightProfile.landsOver(fenceNear, STEP, GROUND));
+
+        // A climb gets over a fence sooner than a way down, which levels off, gets down behind one
+        double[] fenceBetween = flat(5);
+        put(fenceBetween, 1.5, 2, 1.5);
+        assertTrue(FlightProfile.climbsOver(fenceBetween, STEP, GROUND));
+        assertFalse(FlightProfile.landsOver(fenceBetween, STEP, GROUND));
     }
 }
