@@ -932,6 +932,12 @@ final class JobAssigner {
         if (entity.onGround() && entity.blockPosition().equals(standPos)) {
             return new WorkerPathfinder.Result(Reach.YES, null);
         }
+        // One up in the air already flies there if it can, however near (see WorkerNavigator.walkTo):
+        // nothing to plan. Asked of its own navigation instead, a chest the other side of a wall
+        // from where it had just picked something up from the air was out of reach
+        if (WorkerFlight.isAloft(entity) && WorkerFlight.canFlyTo(entity, standPos)) {
+            return new WorkerPathfinder.Result(Reach.YES, null);
+        }
         if (WorkerPathfinder.handles(entity)) {
             // A far or high-up trip it can fly is flown (see WorkerFlight): nothing to plan, the sky's
             // clear. So is a near one there's no walking.

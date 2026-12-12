@@ -243,8 +243,7 @@ public class WorkerAI {
                 || entity.blockPosition().closerThan(leg, 2)
                 || level.getGameTime() - state.getHomewardSince() > HOME_LEG_TICKS) {
             state.setHomeward(null, level.getGameTime());
-            WorkerNavigator.forget(entity);
-            entity.getNavigation().stop();
+            WorkerNavigator.stop(entity);
             return false;
         }
         navigateToJob(entity, leg, walkSpeed(), true);
@@ -271,8 +270,7 @@ public class WorkerAI {
         BlockPos standPos =
                 WorkPositions.standingPosFor(level, reservation.getStationPos(), reservation.getJobType(), entity);
         if (standPos != null && WorkerNavigator.isHeadingTo(entity, standPos)) {
-            entity.getNavigation().stop();
-            WorkerNavigator.forget(entity);
+            WorkerNavigator.stop(entity);
         }
     }
 
@@ -354,7 +352,7 @@ public class WorkerAI {
         // Not while it flies there: the flight lands it on its tile. Taken for there a little way off
         // and up, it was stopped there, and Cobblemon stops a Pokémon flying when its navigation is
         // stopped within 2 blocks of the ground, so it dropped (see WorkerFlight)
-        boolean flying = WorkerFlight.isFlying(entity);
+        boolean flying = WorkerFlight.isFlying(entity) || WorkerFlight.isComingDown(entity);
         boolean walkEnded = state.hasWalkedToJob()
                 && !flying
                 && (entity.getNavigation().isDone() || !WorkerNavigator.isHeadingTo(entity, standPos));
@@ -674,8 +672,7 @@ public class WorkerAI {
      * failures, telling JobManager) is the caller's, before this.
      */
     private static void dropJob(Pokemon pokemon, Mob entity, WorkerState state) {
-        entity.getNavigation().stop(); // don't keep walking to it
-        WorkerNavigator.forget(entity);
+        WorkerNavigator.stop(entity); // don't keep walking to it
         state.clearReservation();
         WorkerStateManager.save(pokemon, state);
     }

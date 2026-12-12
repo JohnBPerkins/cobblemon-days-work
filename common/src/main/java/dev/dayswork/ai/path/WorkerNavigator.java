@@ -151,6 +151,19 @@ public final class WorkerNavigator {
     }
 
     /**
+     * Stop the mob going where it was going, and {@link #forget} its walk. One flying there isn't
+     * stopped where it is: it flies on down (see {@link WorkerFlight#land}), and its navigation,
+     * which the flight has stopped already, is left alone. Stopped within 2 blocks of the ground,
+     * Cobblemon has it not flying any more, and it dropped: after every pickup from the air.
+     */
+    public static void stop(Mob mob) {
+        forget(mob);
+        if (!WorkerFlight.isComingDown(mob)) {
+            mob.getNavigation().stop();
+        }
+    }
+
+    /**
      * Whether the mob goes to {@code goal} by air (see {@link WorkerFlight}): it's on its way there
      * already, or it can fly there and it's up in the air already, far or high up, or there's no
      * walking there (planned and found none).
@@ -161,10 +174,11 @@ public final class WorkerNavigator {
         }
         Walk walk = WALKS.get(mob);
         boolean cantWalk = walk != null && walk.goal.equals(goal) && walk.path == null;
-        // One up there already (or on its way down from a flight it's done with) flies on to a new
-        // goal, however near: brought down where it was to walk the rest, it came straight down
-        // beside its tile
-        boolean airborne = WorkerFlight.isFlying(mob) || WorkerFlight.isComingDown(mob);
+        // One up there already (on its way down from a flight it's done with, or flown there by
+        // Cobblemon) flies on to a new goal, however near: brought down where it was to walk the
+        // rest, it came straight down beside its tile, and a walk from up there is one Cobblemon
+        // flies it along from point to point
+        boolean airborne = WorkerFlight.isAloft(mob);
         boolean flies =
                 WorkerFlight.canFlyTo(mob, goal) && (airborne || cantWalk || WorkerFlight.isWorthFlying(mob, goal));
         if (!flies && WorkerFlight.isFlying(mob)) {
