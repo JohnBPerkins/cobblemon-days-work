@@ -35,9 +35,14 @@ public class BoulderKindReloadListener extends SimpleJsonResourceReloadListener 
         DaysWork.LOGGER.info("Loaded boulder kinds: {}", kinds.all().size());
     }
 
-    /** Whether there's a block of this id (not air, which every unknown id would come back as). */
+    /**
+     * Whether there's a block of this id (not air, which every unknown id would come back as) that
+     * can be broken: a boulder of bedrock would never be mined away.
+     */
     static boolean isBlock(String id) {
         ResourceLocation location = ResourceLocation.tryParse(id);
-        return location != null && BuiltInRegistries.BLOCK.containsKey(location);
+        return location != null
+                && BuiltInRegistries.BLOCK.containsKey(location)
+                && BuiltInRegistries.BLOCK.get(location).defaultDestroyTime() >= 0;
     }
 }

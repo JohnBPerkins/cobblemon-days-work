@@ -248,7 +248,8 @@ public final class BoulderKinds {
                 warn.accept("Ignoring " + entry.getKey() + " in \"" + field + "\" of " + fileId
                         + ": its weight isn't a whole number from 0 up");
             } else if (!isBlock.test(block)) {
-                warn.accept("Ignoring " + entry.getKey() + " in \"" + field + "\" of " + fileId + ": no such block");
+                warn.accept("Ignoring " + entry.getKey() + " in \"" + field + "\" of " + fileId
+                        + ": no such block, or one that can't be broken");
             } else {
                 out.put(block, weight);
             }

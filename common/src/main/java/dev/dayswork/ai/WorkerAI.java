@@ -69,6 +69,9 @@ public class WorkerAI {
     // settles for working from where it is (something's in the way: another mob, say).
     public static final int STEP_IN_TICKS = 40;
 
+    /** How much of the way left to the middle of its tile a worker over it is moved each tick. */
+    private static final double EASE_IN = 0.5;
+
     // How often (ticks) to flush in-progress worker state to NBT. Between flushes the state
     // lives in the WorkerStateManager cache; staggered per-entity to avoid a save spike.
     private static final int WORK_SAVE_INTERVAL = 20;
@@ -352,7 +355,7 @@ public class WorkerAI {
                 && (entity.getNavigation().isDone() || !WorkerNavigator.isHeadingTo(entity, standPos));
         // Where exactly it stands: the middle of its tile, or of the bed it lies in (a 2 by 2 bed's
         // middle is where its four blocks meet)
-        Vec3 spot = WorkPositions.standPoint(level, targetPos, jobType, standPos);
+        Vec3 spot = WorkPositions.standPoint(level, targetPos, jobType, standPos, entity);
         double offX = entity.getX() - spot.x;
         double offZ = entity.getZ() - spot.z;
         boolean onStand =
@@ -366,7 +369,30 @@ public class WorkerAI {
         boolean nextToStand = distanceSq <= SETTLED_DISTSQ
                 || (Math.abs(entity.getY() - standPos.getY()) <= 1.0
                         && Math.hypot(offX, offZ) <= entity.getBbWidth() / 2.0 + WALK_END_SLACK);
-        if (walkEnded && nextToStand && !onStand && !inStance && state.getStepInTicks() < STEP_IN_TICKS) {
+        // Over its tile with a drop to it (a hole a block wide, to dig ore out of from inside it):
+        // Cobblemon's navigation steers it only to within a tenth of a block or so of where it's
+        // going, and a body nearly a block wide has to line up with the hole to a hundredth to drop
+        // in. Steered there, it went round and round the rim until it gave up. It's eased onto the
+        // tile's middle instead, half the way left each tick, until it drops.
+        if (distanceSq > 0
+                && !inStance
+                && entity.onGround()
+                && entity.getY() >= standPos.getY() + 1.0 - 1e-3
+                && offX * offX + offZ * offZ <= WorkPositions.ON_TILE_DIST * WorkPositions.ON_TILE_DIST) {
+            entity.getNavigation().stop();
+            entity.getMoveControl().setWantedPosition(entity.getX(), entity.getY(), entity.getZ(), 0.0);
+            entity.setDeltaMovement(-offX * EASE_IN, entity.getDeltaMovement().y, -offZ * EASE_IN);
+            return true;
+        }
+        // Ore is struck with the body (Pound), so only from against it (WorkPositions.againstOre):
+        // never struck from where it is otherwise. Its tile alone isn't enough: a little off its
+        // middle, a body that was to be just against the ore isn't, so it steps in there too.
+        boolean mustBeInStance = jobType == JobType.MINE_ORE;
+        if (walkEnded
+                && nextToStand
+                && (!onStand || mustBeInStance)
+                && !inStance
+                && state.getStepInTicks() < STEP_IN_TICKS) {
             if (holdForAnimation(entity)) {
                 return true;
             }
@@ -376,8 +402,28 @@ public class WorkerAI {
             entity.getMoveControl().setWantedPosition(spot.x, standPos.getY(), spot.z, walkSpeed());
             return true;
         }
-        boolean arrived =
-                onStand || (inStance && (distanceSq <= ARRIVAL_DISTSQ || walkEnded)) || (walkEnded && nextToStand);
+        // Stepped in as far as it goes, on the ground, and still not against the ore, it gives it up
+        // as out of reach. (Not in the air: one dropping into a hole onto the ore passes over its
+        // tile before it lands against it.)
+        if (mustBeInStance
+                && entity.onGround()
+                && walkEnded
+                && nextToStand
+                && !inStance
+                && state.getStepInTicks() >= STEP_IN_TICKS) {
+            DaysWork.LOGGER.debug(
+                    "{} can't get against the ore at {} - abandoning",
+                    pokemon.getSpecies().getName(),
+                    targetPos);
+            if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
+                JobManager.getInstance(serverLevel).onJobAbandoned(pokemon, reservation, level);
+            }
+            dropJob(pokemon, entity, state);
+            return false;
+        }
+        boolean arrived = (onStand && (!mustBeInStance || inStance))
+                || (inStance && (distanceSq <= ARRIVAL_DISTSQ || walkEnded))
+                || (walkEnded && nextToStand && !mustBeInStance);
         if (arrived) {
             return workAtJob(pokemon, entity, level, state, reservation);
         }

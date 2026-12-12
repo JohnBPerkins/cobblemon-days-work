@@ -28,4 +28,14 @@ public final class JobBlockTags {
      * ignored.
      */
     public static final TagKey<Block> BREWING_STANDS = TagKey.create(Registries.BLOCK, DaysWork.id("brewing_stands"));
+
+    /**
+     * Ores a MINING worker mines for {@link JobType#MINE_ORE} where they're open to the air (see
+     * {@link dev.dayswork.ore.WildOre}): vanilla's, and every ore in {@code #c:ores}, so modded ores
+     * count too.
+     */
+    public static final TagKey<Block> ORES = TagKey.create(Registries.BLOCK, DaysWork.id("ores"));
+
+    /** The ores of {@link #ORES} that are Nether work as well as Mining, as Nether trees are. */
+    public static final TagKey<Block> NETHER_ORES = TagKey.create(Registries.BLOCK, DaysWork.id("nether_ores"));
 }

@@ -287,6 +287,26 @@ public class BoulderGameTests {
     }
 
     @GameTest(template = Templates.EMPTY)
+    public void aBouldersOreIsNeverWildOre(GameTestHelper helper) {
+        Scenes.floor(helper, Blocks.STONE);
+        ServerLevel level = level(helper);
+        // A column of ore open to the air on every side: a boulder's, so mined from its top down
+        Boulders.get(level)
+                .place(
+                        level,
+                        helper.absolutePos(CORNER),
+                        plan(List.of(IRON_ORE, IRON_ORE, IRON_ORE), new int[] {3}),
+                        null);
+        for (int y = 0; y < 3; y++) {
+            helper.assertFalse(
+                    JobChecks.isJobStillThere(level, JobType.MINE_ORE, helper.absolutePos(CORNER.above(y))),
+                    "a boulder's ore " + y + " up");
+        }
+        helper.assertFalse(minable(helper, CORNER), "its bottom, three layers down");
+        helper.succeed();
+    }
+
+    @GameTest(template = Templates.EMPTY)
     public void aBoulderIsGoneOnceItsBlocksAreBrokenWhoeverBreaksThem(GameTestHelper helper) {
         Scenes.floor(helper, Blocks.STONE);
         ServerLevel level = level(helper);

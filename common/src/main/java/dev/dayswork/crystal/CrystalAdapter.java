@@ -106,7 +106,7 @@ public final class CrystalAdapter {
     /**
      * Mine the crystal at {@code pos} as {@code miner}, as a player breaking it with {@code tool}
      * would (see {@link MiningTool}): its own loot for that tool, and a tumblestone put back.
-     * Returns whether there was a ripe crystal there.
+     * Returns whether there was a ripe crystal there, and it was mined.
      */
     public static boolean harvest(Level level, BlockPos pos, @Nullable Entity miner, ItemStack tool) {
         BlockState state = level.getBlockState(pos);
@@ -118,8 +118,7 @@ public final class CrystalAdapter {
                 && replantTumblestone(serverLevel, pos, state, miner, tool)) {
             return true;
         }
-        MiningTool.breakWith(level, pos, miner, tool);
-        return true;
+        return MiningTool.breakWith(level, pos, miner, tool);
     }
 
     /**

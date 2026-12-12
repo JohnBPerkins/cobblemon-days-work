@@ -115,6 +115,7 @@ public final class WorkIcons {
             case CHOP_TREE -> IRON_AXE;
             case MINE_CRYSTAL -> IRON_PICKAXE;
             case MINE_BOULDER -> IRON_PICKAXE;
+            case MINE_ORE -> IRON_PICKAXE;
             case SUMMON_BOULDER -> COBBLESTONE;
             case COLLECT_DROPS -> PICK_UP;
             case DELIVER_ITEMS -> CHEST;

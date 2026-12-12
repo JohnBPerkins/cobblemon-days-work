@@ -15,6 +15,7 @@ import dev.dayswork.hunger.Hunger;
 import dev.dayswork.hunger.TroughFood;
 import dev.dayswork.inventory.WorkerInventory;
 import dev.dayswork.inventory.WorkerInventoryManager;
+import dev.dayswork.ore.WildOre;
 import dev.dayswork.sleep.Sleep;
 import dev.dayswork.station.BrewingStandHelper;
 import dev.dayswork.station.ChestHelper;
@@ -121,6 +122,7 @@ public final class JobChecks {
             case MINE_BOULDER ->
                 level instanceof ServerLevel serverLevel
                         && Boulders.get(serverLevel).isMinable(pos, level.getBlockState(pos));
+            case MINE_ORE -> WildOre.isMinable(level, pos, level.getBlockState(pos));
             case GET_SEEDS ->
                 isChest(level.getBlockState(pos))
                         && (hasPlantableSeeds(level, pos) || ChestHelper.hasItem(level, pos, Items.NETHER_WART));
@@ -140,7 +142,8 @@ public final class JobChecks {
      * The skills the job of this type at {@code pos} takes: its type's, except Nether work, which
      * is known by what's there. Ripe nether wart is harvested with Nether alone (Gathering alone let
      * any Grass type harvest it), soul sand is planted with it, and a nether tree takes it as well
-     * as Lumbering. The one place that says so: for the jobs the scan finds, and for one a worker
+     * as Lumbering, as a Nether ore takes it as well as Mining (see WildOre). The one place that
+     * says so: for the jobs the scan finds, and for one a worker
      * still has after a restart (see JobManager.registerWorker).
      */
     static Set<Suitability> skillsFor(Level level, JobType type, BlockPos pos) {
@@ -158,6 +161,7 @@ public final class JobChecks {
                 TreeDetector.isNetherStem(at)
                         ? EnumSet.of(Suitability.LUMBERING, Suitability.NETHER)
                         : type.requiredSuitabilities();
+            case MINE_ORE -> WildOre.skillsFor(at);
             default -> type.requiredSuitabilities();
         };
     }
@@ -366,8 +370,12 @@ public final class JobChecks {
         if (CrystalAdapter.isCrystal(state)) {
             skills.addAll(JobType.MINE_CRYSTAL.requiredSuitabilities());
         }
-        // Not stone or ore: those are only work in a boulder Unearthing raised (see Boulders), never as
-        // a kind of block
+        // Ore is mined where it's open to the air (WildOre)
+        if (WildOre.isOre(state)) {
+            skills.addAll(WildOre.skillsFor(state));
+        }
+        // Not stone: that's only work in a boulder Unearthing raised (see Boulders), never as a kind
+        // of block
         return skills;
     }
 

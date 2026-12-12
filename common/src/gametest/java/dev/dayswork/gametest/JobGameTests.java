@@ -98,6 +98,8 @@ public class JobGameTests {
         expected.put(Items.MANGROVE_PROPAGULE, EnumSet.of(Suitability.LUMBERING));
         expected.put(Items.WARPED_FUNGUS, EnumSet.of(Suitability.LUMBERING, Suitability.NETHER));
         expected.put(Items.AMETHYST_CLUSTER, EnumSet.of(Suitability.MINING));
+        expected.put(Items.IRON_ORE, EnumSet.of(Suitability.MINING)); // where it's open to the air
+        expected.put(Items.NETHER_QUARTZ_ORE, EnumSet.of(Suitability.MINING, Suitability.NETHER));
         expected.put(Items.CHEST, EnumSet.of(Suitability.TRANSPORTING));
         expected.put(Items.TRAPPED_CHEST, EnumSet.of(Suitability.TRANSPORTING));
         expected.put(
@@ -108,7 +110,6 @@ public class JobGameTests {
         expected.put(Items.BARREL, EnumSet.noneOf(Suitability.class));
         expected.put(Items.PUMPKIN, EnumSet.noneOf(Suitability.class)); // only as a stem's fruit
         expected.put(Items.AMETHYST_SHARD, EnumSet.noneOf(Suitability.class));
-        expected.put(Items.IRON_ORE, EnumSet.noneOf(Suitability.class)); // ores aren't mined yet
         expected.forEach(
                 (item, skills) -> helper.assertValueEqual(JobChecks.workedWith(item), skills, item.toString()));
         helper.succeed();

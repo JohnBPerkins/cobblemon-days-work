@@ -15,6 +15,7 @@ import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -114,6 +115,17 @@ public final class WorkerPathfinder {
     }
 
     /**
+     * Where exactly on a tile the mob's body can stand (its middle, on the floor there): the tile's
+     * middle where it fits there ({@link #fitsOn}), else, for a body wider than a block in a gap as
+     * wide as it, the line between two blocks. Null if neither. Where a miner stands for ore (see
+     * WorkPositions.againstOre); its walk there ({@link #find}) ends at the same place.
+     */
+    @Nullable
+    public static Vec3 standPointOn(Mob mob, BlockPos tile) {
+        return new BodyClearance(mob).standPointOn(tile);
+    }
+
+    /**
      * Plan the mob's walk to stand on {@code standPos} (a tile, as {@code WorkPositions} picks
      * them: the block its feet go in). {@link Reach#UNKNOWN} when it's in the air with no ground
      * close below it (just sent out, falling): that says nothing about the tile.
@@ -129,13 +141,14 @@ public final class WorkerPathfinder {
     public static Result find(Mob mob, BlockPos standPos, boolean farTrip) {
         BodyClearance body = new BodyClearance(mob);
 
-        // Where it's going: its body on that tile, on whatever floor is there
-        double goalX = standPos.getX() + 0.5;
-        double goalZ = standPos.getZ() + 0.5;
-        double goalFloor = body.floorAt(goalX, standPos.getY(), goalZ);
-        if (Double.isNaN(goalFloor) || !body.fits(goalX, goalFloor, goalZ)) {
+        // Where it's going: its body on that tile, on whatever floor is there (see standPointOn)
+        Vec3 goal = body.standPointOn(standPos);
+        if (goal == null) {
             return Result.NO;
         }
+        double goalX = goal.x;
+        double goalZ = goal.z;
+        double goalFloor = goal.y;
         int goalRow = BodyClearance.row(goalFloor);
 
         // Where it is

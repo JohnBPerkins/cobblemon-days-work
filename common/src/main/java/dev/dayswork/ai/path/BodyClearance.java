@@ -24,6 +24,7 @@ import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
@@ -289,18 +290,66 @@ final class BodyClearance {
      * hurts it.
      */
     boolean fitsOnTile(BlockPos tile) {
-        PlainFit plain = fitsOnPlainTile(tile);
-        if (plain != PlainFit.NOT_PLAIN) {
-            return plain == PlainFit.FITS;
+        return !Double.isNaN(floorIfFits(tile, tile.getX() + 0.5, tile.getZ() + 0.5));
+    }
+
+    /**
+     * Where the body can stand on this tile (the block its feet go in), on whatever floor is in the
+     * tile's row, among the blocks there and in none that hurts it: its middle at the tile's middle
+     * if it fits there ({@link #fitsOnTile}), else at the first of the tile's corners it fits at,
+     * else nowhere (null). A
+     * body wider than a block fits a gap only as wide as itself standing across it, its middle on
+     * the line between two blocks: a body 1.3 wide in a gap 2 wide doesn't fit at either block's
+     * middle (it would stick 0.15 into the wall on one side), only between them, where its path's
+     * nodes put a body 1 to 2 wide anyway (see the class doc). Only a body that wide or wider tries
+     * the corners: a narrower one fits wherever a corner would let it.
+     */
+    @Nullable
+    Vec3 standPointOn(BlockPos tile) {
+        double middleX = tile.getX() + 0.5;
+        double middleZ = tile.getZ() + 0.5;
+        double floor = floorIfFits(tile, middleX, middleZ);
+        if (!Double.isNaN(floor)) {
+            return new Vec3(middleX, floor, middleZ);
         }
-        double cx = tile.getX() + 0.5;
-        double cz = tile.getZ() + 0.5;
+        if (halfWidth <= HALF_A_BLOCK) {
+            return null;
+        }
+        for (int[] corner : CORNERS) {
+            double cx = tile.getX() + corner[0];
+            double cz = tile.getZ() + corner[1];
+            floor = floorIfFits(tile, cx, cz);
+            if (!Double.isNaN(floor)) {
+                return new Vec3(cx, floor, cz);
+            }
+        }
+        return null;
+    }
+
+    /** Half a block: a body no wider than a block, half its width at most this, fits in one. */
+    private static final double HALF_A_BLOCK = 0.5;
+
+    /** A tile's corners, in the order they're tried. */
+    private static final int[][] CORNERS = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+
+    /**
+     * The floor the body stands on with its middle at (cx, cz) in this tile's row, if it fits
+     * there (see {@link #standPointOn}); NaN if it doesn't.
+     */
+    private double floorIfFits(BlockPos tile, double cx, double cz) {
+        PlainFit plain = fitsOnPlainTile(tile, cx, cz);
+        if (plain == PlainFit.FITS) {
+            return plainFloor;
+        }
+        if (plain == PlainFit.DOESNT) {
+            return Double.NaN;
+        }
         double floor = floorAt(cx, tile.getY(), cz);
         if (Double.isNaN(floor)) {
-            return false;
+            return Double.NaN;
         }
         AABB body = box(cx, floor, cz);
-        return level.noBlockCollision(mob, body) && !hurtsIn(body);
+        return level.noBlockCollision(mob, body) && !hurtsIn(body) ? floor : Double.NaN;
     }
 
     /** What {@link #fitsOnPlainTile} makes of a tile. */
@@ -326,9 +375,7 @@ final class BodyClearance {
      * {@link #floorAt}); or above the row, and over it, in its way if its bottom is lower than the
      * body is tall.
      */
-    private PlainFit fitsOnPlainTile(BlockPos tile) {
-        double cx = tile.getX() + 0.5;
-        double cz = tile.getZ() + 0.5;
+    private PlainFit fitsOnPlainTile(BlockPos tile, double cx, double cz) {
         int y = tile.getY();
         if (context == null) {
             context = CollisionContext.of(mob);

@@ -42,6 +42,7 @@ public class AdvancementGameTests {
             "room_service",
             "rock_collector",
             "gem_collection",
+            "struck_a_vein",
             "ground_breaking",
             "rough_diamonds",
             "jack_of_all_trades",
