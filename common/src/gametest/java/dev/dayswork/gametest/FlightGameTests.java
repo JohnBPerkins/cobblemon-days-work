@@ -4,6 +4,8 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.dayswork.ai.path.WorkerFlight;
 import dev.dayswork.inventory.WorkerInventory;
 import dev.dayswork.inventory.WorkerInventoryManager;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -25,6 +27,12 @@ public class FlightGameTests {
     private static final String WHEAT_CARRIED = "wheat carried";
     // How high up (in blocks) a slant is measured at: a flight goes this high straight up or down, or across too
     private static final double SLANT_UP = 2;
+    // How high up (in blocks) a flight across flat ground is well up: it levels off just short of 3
+    private static final double CRUISING = 2.5;
+    // How high up (in blocks) at most a flight that comes in at a slant is a block across from where it lands
+    private static final double LOW_IN = 0.6;
+
+    private static final double BLOCK_OUT = 1;
 
     private static int carried(PokemonEntity worker, Item item) {
         WorkerInventory inventory = WorkerInventoryManager.getOrCreate(worker.getPokemon());
@@ -154,8 +162,8 @@ public class FlightGameTests {
             }
         });
         helper.startSequence()
-                .thenWaitUntil(() ->
-                        helper.assertTrue(WorkerFlight.isFlying(pidgey) && pidgey.getY() - floor >= 3, "cruising"))
+                .thenWaitUntil(() -> helper.assertTrue(
+                        WorkerFlight.isFlying(pidgey) && pidgey.getY() - floor >= CRUISING, "cruising"))
                 // The wheat's now a few blocks on from under it: near enough to walk to, from the ground
                 .thenExecute(() -> {
                     int x = Math.min(14, pidgey.getBlockX() - origin.getX() + 3);
@@ -272,5 +280,146 @@ public class FlightGameTests {
                         pidgey.getHealth() >= health[0],
                         "it came down hurt: health " + pidgey.getHealth() + ", from " + health[0]))
                 .thenSucceed();
+    }
+
+    private static int inChest(GameTestHelper helper, BlockPos chest, Item item) {
+        var container = (net.minecraft.world.Container) helper.getBlockEntity(chest);
+        int count = 0;
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            if (container.getItem(slot).is(item)) {
+                count += container.getItem(slot).getCount();
+            }
+        }
+        return count;
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_touchdown", timeoutTicks = 800)
+    public void aFlyingWorkerTouchesDownWhereItLands(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        BlockPos chest = new BlockPos(2, 1, 4);
+        helper.setBlock(chest, Blocks.CHEST);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(14, 1, 14), new ItemStack(Items.WHEAT, 4));
+        double floor = helper.absolutePos(START).getY();
+        // Whether it was flying a tick ago, how many times it's stopped, and the highest up it was when it did
+        double[] landings = {0, 0, 0};
+        helper.onEachTick(() -> {
+            if (landings[0] == 1 && !pidgey.isFlying()) {
+                landings[1]++;
+                landings[2] = Math.max(landings[2], pidgey.getY() - floor);
+            }
+            landings[0] = pidgey.isFlying() ? 1 : 0;
+        });
+
+        // Out to the wheat, picked up from the air, and back to the chest: down onto its tile there
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, "wheat in the chest");
+            helper.assertTrue(landings[1] >= 1, "it landed");
+            helper.assertTrue(landings[2] <= 0.1, "it stopped flying " + landings[2] + " up, and dropped");
+        });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_fence", timeoutTicks = 800)
+    public void aWorkerComesInBesideAFenceNotDownBehindIt(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        // A fence across its way, just before the chest: straight in, it's over the fence until it's
+        // all but over its tile
+        for (int z = 6; z <= 15; z++) {
+            helper.setBlock(new BlockPos(11, 1, z), Blocks.OAK_FENCE);
+        }
+        BlockPos chest = new BlockPos(13, 1, 12);
+        helper.setBlock(chest, Blocks.CHEST);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(3, 1, 3), new ItemStack(Items.WHEAT, 4));
+        double floor = helper.absolutePos(START).getY();
+        // Where it's been on its flight, a tick at a time (x, how high up, z)
+        List<double[]> flown = new ArrayList<>();
+        helper.onEachTick(() -> {
+            if (pidgey.isFlying()) {
+                flown.add(new double[] {pidgey.getX(), pidgey.getY() - floor, pidgey.getZ()});
+            }
+        });
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, "wheat in the chest");
+            // How high it was a block across from where it landed: down behind the fence, well up
+            double highest = 0;
+            for (double[] at : flown) {
+                if (Math.hypot(at[0] - pidgey.getX(), at[2] - pidgey.getZ()) <= BLOCK_OUT) {
+                    highest = Math.max(highest, at[1]);
+                }
+            }
+            helper.assertTrue(highest <= LOW_IN, "it came down behind the fence (" + highest + " up a block out)");
+        });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_chain", timeoutTicks = 800)
+    public void aWorkerPickingUpFromTheAirFliesOnToTheNext(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(14, 1, 8), new ItemStack(Items.WHEAT, 4));
+        Scenes.dropToPickUp(helper, new BlockPos(12, 1, 13), new ItemStack(Items.WHEAT, 4));
+        boolean[] landedBetween = {false};
+        helper.onEachTick(() -> {
+            if (carried(pidgey, Items.WHEAT) == 4 && pidgey.onGround()) {
+                landedBetween[0] = true;
+            }
+        });
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(carried(pidgey, Items.WHEAT), 8, WHEAT_CARRIED);
+            helper.assertTrue(!landedBetween[0], "it came down between the two");
+        });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_down", timeoutTicks = 600)
+    public void aWorkerFliesDownFromAPerchAtASlant(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        for (int y = 1; y <= 4; y++) {
+            helper.setBlock(new BlockPos(4, y, 4), Blocks.STONE);
+        }
+        // Up on a pillar, wheat on the ground a few blocks off: no walk down, and near enough to walk
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, new BlockPos(4, 5, 4));
+        Scenes.dropToPickUp(helper, new BlockPos(10, 1, 4), new ItemStack(Items.WHEAT, 4));
+        double startX = pidgey.getX();
+        double startY = pidgey.getY();
+        double startZ = pidgey.getZ();
+        // How far across it had gone when it first was 2 down
+        double[] across = {-1};
+        helper.onEachTick(() -> {
+            if (across[0] < 0 && pidgey.getY() <= startY - SLANT_UP) {
+                across[0] = Math.hypot(pidgey.getX() - startX, pidgey.getZ() - startZ);
+            }
+        });
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(carried(pidgey, Items.WHEAT), 4, WHEAT_CARRIED);
+            helper.assertTrue(
+                    across[0] >= 1, "it came straight down off its perch (" + across[0] + " across at 2 down)");
+        });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_wall", timeoutTicks = 400)
+    public void aWorkerDeliversBackOverAWallFromAPickupInTheAir(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        for (int y = 1; y <= 6; y++) {
+            for (int x = 0; x <= 15; x++) {
+                helper.setBlock(new BlockPos(x, y, 8), Blocks.STONE);
+            }
+        }
+        BlockPos chest = new BlockPos(2, 1, 4);
+        helper.setBlock(chest, Blocks.CHEST);
+        Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(8, 1, 14), new ItemStack(Items.WHEAT, 4));
+
+        // Still up when it has the wheat, it's given the chest as one it flies to: asked of its own
+        // navigation from up there, the chest was out of reach behind the wall, and it waited
+        // minutes to try again
+        helper.succeedWhen(() -> helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, "wheat in the chest"));
     }
 }
