@@ -217,7 +217,11 @@ public class WorkerBedBlock extends Block {
         return defaultBlockState().setValue(PART_X, x).setValue(PART_Z, z);
     }
 
-    /** The rest of a bigger bed, once the block it was placed at is. */
+    /**
+     * The rest of a bigger bed, once the block it was placed at is. Its room is looked at again: a
+     * mod can place the block without asking {@link #getStateForPlacement} (Axiom does), and then a
+     * bed with something in its way is taken back up, not put over it.
+     */
     @Override
     public void setPlacedBy(
             Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
@@ -226,6 +230,13 @@ public class WorkerBedBlock extends Block {
             return;
         }
         BlockPos origin = origin(pos, state);
+        if (!hasRoom(level, origin, pos)) {
+            level.removeBlock(pos, false);
+            if (placer instanceof Player player && !player.getAbilities().instabuild) {
+                popResource(level, pos, stack.copyWithCount(1));
+            }
+            return;
+        }
         for (int x = 0; x < size; x++) {
             for (int z = 0; z < size; z++) {
                 BlockPos cell = origin.offset(x, 0, z);
@@ -234,6 +245,21 @@ public class WorkerBedBlock extends Block {
                 }
             }
         }
+    }
+
+    /** Whether every block of the bed but {@code placed} (its own, already there) can be put over. */
+    private boolean hasRoom(Level level, BlockPos origin, BlockPos placed) {
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                BlockPos cell = origin.offset(x, 0, z);
+                if (!cell.equals(placed)
+                        && (!level.getBlockState(cell).canBeReplaced()
+                                || !level.getWorldBorder().isWithinBounds(cell))) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** A block of a bed whose next block over (within the bed) has gone goes too. */

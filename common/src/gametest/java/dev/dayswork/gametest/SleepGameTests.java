@@ -630,6 +630,41 @@ public class SleepGameTests {
         });
     }
 
+    /**
+     * Placed some other way than vanilla's (Axiom sets the block and calls setPlacedBy, never asking
+     * getStateForPlacement), a bed with something in its way doesn't replace it: it isn't placed,
+     * and a survival player gets the bed back.
+     */
+    @GameTest(template = Templates.EMPTY)
+    public void aBedPlacedWithoutRoomReplacesNothing(GameTestHelper helper) {
+        WorkerBedBlock large = (WorkerBedBlock) ModBlocks.LARGE_STRAW_BED.get();
+        BlockPos origin = new BlockPos(2, 1, 2);
+        BlockPos log = origin.offset(1, 0, 0);
+        helper.setBlock(log, Blocks.OAK_LOG);
+
+        // Its far corner set as Axiom does, then told it was placed
+        BlockPos at = origin.offset(1, 0, 1);
+        BlockState state =
+                large.defaultBlockState().setValue(WorkerBedBlock.PART_X, 1).setValue(WorkerBedBlock.PART_Z, 1);
+        helper.setBlock(at, state);
+        large.setPlacedBy(
+                helper.getLevel(),
+                helper.absolutePos(at),
+                state,
+                helper.makeMockPlayer(GameType.SURVIVAL),
+                new ItemStack(ModBlocks.LARGE_STRAW_BED_ITEM.get()));
+
+        helper.assertBlockPresent(Blocks.OAK_LOG, log);
+        for (int x = 0; x < 2; x++) {
+            for (int z = 0; z < 2; z++) {
+                helper.assertBlockNotPresent(large, origin.offset(x, 0, z));
+            }
+        }
+        helper.assertTrue(
+                Scenes.itemsOnGround(helper, ModBlocks.LARGE_STRAW_BED_ITEM.get()) == 1, "the bed given back");
+        helper.succeed();
+    }
+
     /** A player bumps into a bed's rim; any other mob, and pathing, only into the cushion under it. */
     @GameTest(template = Templates.EMPTY)
     @SuppressWarnings("removal") // makeMockPlayer: vanilla's only mock player in 1.21.1
