@@ -19,7 +19,7 @@ package dev.dayswork.ai.path;
  */
 final class FlightProfile {
     /** How far above what's below it flies, once it's away from its start and its tile. */
-    static final double CLEARANCE = 3.0;
+    static final double CLEARANCE = 2.0;
     /** The least it clears anything under it by, away from its start and its tile. */
     static final double MARGIN = 0.3;
     /** Blocks up a block across as it climbs: about 35°. */
