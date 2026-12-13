@@ -58,6 +58,12 @@ class WorkerDebugTextTest {
     }
 
     @Test
+    void flyingThereIsNoWarning() {
+        Details d = new Details(20, 580, "", 0, 0, 0, 0, PathStatus.FLYING, 0, 0, 10);
+        assertEquals(line("flying", false), lines(WALKING, d, 0).get(2));
+    }
+
+    @Test
     void aWorkingWorkerShowsItsStepAndNoCountdown() {
         Details d = new Details(900, -1, "chop", 1, 3, 34, 60, PathStatus.NONE, 0, 0, 0);
         assertEquals(

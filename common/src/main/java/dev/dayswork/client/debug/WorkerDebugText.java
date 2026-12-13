@@ -75,6 +75,7 @@ public final class WorkerDebugText {
                     parts.add("no path");
                     warning = true;
                 }
+                case FLYING -> parts.add("flying");
             }
             if (d.pathFailures() > 0) {
                 parts.add("fails " + d.pathFailures() + "/" + stuckAfterPathFailures);

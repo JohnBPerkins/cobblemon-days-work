@@ -44,7 +44,9 @@ public class WorkerDebugPacket implements NetworkPacket<WorkerDebugPacket> {
         /** The path reaches the job's stand tile. */
         REACHES,
         /** The path only gets partway: it will stop short of the job. */
-        PARTIAL;
+        PARTIAL,
+        /** Flying there: no path to walk. */
+        FLYING;
 
         static PathStatus fromOrdinal(int ordinal) {
             PathStatus[] values = values();

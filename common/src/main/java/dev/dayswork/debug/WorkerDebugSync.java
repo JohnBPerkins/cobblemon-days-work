@@ -3,6 +3,7 @@ package dev.dayswork.debug;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import dev.dayswork.ai.WorkerAI;
+import dev.dayswork.ai.path.WorkerFlight;
 import dev.dayswork.animation.WorkAnimations;
 import dev.dayswork.hunger.Hunger;
 import dev.dayswork.job.JobManager;
@@ -135,9 +136,15 @@ public final class WorkerDebugSync {
             }
         }
 
-        WorkerDebugPacket.PathStatus pathStatus = !walking
-                ? WorkerDebugPacket.PathStatus.NONE
-                : path.canReach() ? WorkerDebugPacket.PathStatus.REACHES : WorkerDebugPacket.PathStatus.PARTIAL;
+        WorkerDebugPacket.PathStatus pathStatus;
+        if (walking) {
+            pathStatus = path.canReach() ? WorkerDebugPacket.PathStatus.REACHES : WorkerDebugPacket.PathStatus.PARTIAL;
+        } else {
+            // A flight has no path: it isn't one without a way there
+            pathStatus = WorkerFlight.isFlying(entity) || WorkerFlight.isComingDown(entity)
+                    ? WorkerDebugPacket.PathStatus.FLYING
+                    : WorkerDebugPacket.PathStatus.NONE;
+        }
 
         return new WorkerDebugPacket.Details(
                 jobAge,
