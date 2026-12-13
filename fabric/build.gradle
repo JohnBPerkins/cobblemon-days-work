@@ -45,6 +45,13 @@ loom {
             modFiles.from(configurations.common)
         }
     }
+    runs {
+        client {
+            // The same player every run. Left to itself the dev client is a new "Player123" each
+            // time, and a world's party and PC belong to the player that made them.
+            programArgs "--username", "Dev"
+        }
+    }
 }
 
 dependencies {
