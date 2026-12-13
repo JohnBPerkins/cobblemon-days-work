@@ -17,13 +17,15 @@ permissions:
   contents: read
 
 # Supported Cobblemon range (currently 1.8.0 to 1.8.x):
-#   oldest: cobblemon_version in gradle.properties (what `build` compiles and releases against)
+#   oldest: cobblemon_version in gradle.properties (what `build` compiles and releases against),
+#     and OLDEST_COBBLEMON below
 #   newest: the last version in the gametest/boot matrices below
 #   players: the Cobblemon range in fabric.mod.json and neoforge.mods.toml
 #   wiki: wiki_cobblemon_version in gradle.properties (whose Pokémon the wiki lists; see wiki.yml)
 # To support a newer Cobblemon, update the matrices and widen both metadata ranges.
 env:
   FABRIC_INSTALLER_VERSION: "1.1.2"
+  OLDEST_COBBLEMON: "1.8.0"
 
 jobs:
   build:
@@ -44,9 +46,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       # Loom keeps project-specific Minecraft jars (remapped, with our access widener/transformer
-      # applied) in .gradle/loom-cache inside the repo, which setup-gradle doesn't cache.
-      - name: Cache Loom project files
-        uses: actions/cache@v6
+      # applied) in .gradle/loom-cache inside the repo, which setup-gradle doesn't cache. Restored
+      # here and saved below on main only, as setup-gradle's is: a PR that changes a file in the key
+      # used to save its own copy from every job (4.4 GB from #135), and the repo's 10 GB of caches
+      # made room by dropping main's Gradle caches, so every PR's jobs downloaded everything again.
+      - name: Restore Loom project files
+        id: loom
+        uses: actions/cache/restore@v6
         with:
           path: |
             .gradle/loom-cache
@@ -66,6 +72,15 @@ jobs:
       - name: Test
         id: test
         run: ./gradlew check -x :fabric:runGameTest -x spotlessCheck -x pmdMain -x pmdTest -x pmdGametest
+
+      - name: Save Loom project files
+        if: ${{ github.ref == 'refs/heads/main' && steps.loom.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .gradle/loom-cache
+            */.gradle/loom-cache
+          key: ${{ steps.loom.outputs.cache-primary-key }}
 
       # Runs whether the tests passed or failed (but not if the build itself failed), and puts a
       # results table plus each failure's message in the run summary and as PR annotations.
@@ -111,7 +126,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       # The build job's cache (same key), so the Minecraft jars aren't remapped again. Restore
-      # only: the build job saves it, and two jobs saving one key just fails one of them.
+      # only: the build job saves it.
       - name: Restore Loom project files
         uses: actions/cache/restore@v6
         with:
@@ -164,9 +179,11 @@ jobs:
       # Its own Loom cache, without remapped mods: a remapped Cobblemon restored from another
       # configuration's cache once crashed the dev server on startup (Kotlin metadata still naming
       # intermediary classes), and Loom reused it because the folder name matched. Remapping the
-      # mods fresh costs about a minute; the remapped Minecraft is still cached.
-      - name: Cache Loom project files
-        uses: actions/cache@v6
+      # mods fresh costs about a minute; the remapped Minecraft is still cached. Saved below, on
+      # main only (see the build job).
+      - name: Restore Loom project files
+        id: loom
+        uses: actions/cache/restore@v6
         with:
           path: |
             .gradle/loom-cache
@@ -183,6 +200,17 @@ jobs:
           LOADER: ${{ matrix.loader }}
           COBBLEMON: ${{ matrix.cobblemon }}
         run: ./gradlew ":$LOADER:runGameTest" -Pcobblemon_version="$COBBLEMON"
+
+      - name: Save Loom project files
+        if: ${{ github.ref == 'refs/heads/main' && steps.loom.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .gradle/loom-cache
+            */.gradle/loom-cache
+            !.gradle/loom-cache/remapped_mods
+            !*/.gradle/loom-cache/remapped_mods
+          key: ${{ steps.loom.outputs.cache-primary-key }}
 
       - name: GameTest results
         if: ${{ !cancelled() && steps.gametest.conclusion != 'skipped' }}
@@ -229,18 +257,20 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      # As for the in-game tests: no remapped mods restored from another configuration's cache
-      - name: Cache Loom project files
-        uses: actions/cache@v6
+      # The in-game tests' cache for this loader and the oldest Cobblemon, which is what this runs
+      # against (cobblemon_version in gradle.properties): the same files, so not half a GB more
+      # of them saved under a name of its own. Restore only: the in-game tests' job saves it.
+      - name: Restore Loom project files
+        uses: actions/cache/restore@v6
         with:
           path: |
             .gradle/loom-cache
             */.gradle/loom-cache
             !.gradle/loom-cache/remapped_mods
             !*/.gradle/loom-cache/remapped_mods
-          key: loom-stress-${{ matrix.loader }}-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/*.accesswidener', '**/accesstransformer.cfg') }}
+          key: loom-gametest-${{ matrix.loader }}-${{ env.OLDEST_COBBLEMON }}-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/*.accesswidener', '**/accesstransformer.cfg') }}
           restore-keys: |
-            loom-stress-${{ matrix.loader }}-${{ runner.os }}-
+            loom-gametest-${{ matrix.loader }}-${{ env.OLDEST_COBBLEMON }}-${{ runner.os }}-
 
       # main first, in this same checkout (so it shares the Gradle and Loom caches), then back
       - name: Stress test main
