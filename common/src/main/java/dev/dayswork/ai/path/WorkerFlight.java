@@ -8,6 +8,7 @@ import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -34,7 +35,8 @@ import org.jetbrains.annotations.Nullable;
  *   <li>Its way across is a {@link FlightRoute}: straight to its tile where there's room to climb
  *       away and to come in like that, and otherwise out the nearest way that's clear and in from
  *       the nearest side that is (a fence between it and a chest's tile has it turn in alongside
- *       the fence, not come down behind it).
+ *       the fence, not come down behind it). Between those it goes round what's less flying to go
+ *       round than up over and down again (a lamp post, a tree; see {@link FlightDetour}).
  *   <li>Its way up and down along that is a {@link FlightProfile}: a climb, level flight with
  *       room to spare, and a way down that levels off as it lands. Each tick it heads for the
  *       height the profile has a little way ahead.
@@ -42,8 +44,10 @@ import org.jetbrains.annotations.Nullable;
  *       flying's over when it's on the ground there, not dropped from above it.
  *   <li>In the air it turns only so sharply for its speed, and slows for a sharp turn: sent
  *       somewhere else it banks round to it. On the ground it turns to face the way first.
- *   <li>It looks at the ground just ahead on its heading (a turn takes it off the way its
- *       profile is over), and climbs over what's there before it gets to it.
+ *   <li>It looks at the ground just ahead the way it's turning (a turn takes it off the way its
+ *       profile is over), and climbs over what's there before it gets to it. Something there
+ *       that's higher than its way goes is beside its way, not on it: it slows and turns back
+ *       onto its way, and doesn't climb over that.
  *   <li>Done with a flight while it's up (its job's done from the air, like a pickup, or gone),
  *       it flies on down to the ground ahead; given another job meanwhile it flies on to that.
  * </ul>
@@ -128,8 +132,12 @@ public final class WorkerFlight {
      * swimmer gets out of water): taken off again here.
      */
     private static final double RISE_BIAS = 0.05;
-    /** How far ahead on its heading (across, in blocks) it looks at the ground, past where it'll be next. */
+    /** How far ahead the way it's turning (across, in blocks) it looks at the ground, past where it'll be next. */
     private static final double[] LOOKS_AHEAD = {0.6, 1.2};
+    /** How far apart (across, in blocks) the points it works out its turning ahead by are. */
+    private static final double LOOK_STEP = 0.15;
+    /** How much higher than its way goes somewhere (in blocks) something there is, to be beside its way and not on it. */
+    private static final double BESIDE_ITS_WAY = 0.1;
 
     /** How far over its tile's floor (blocks) it may come to rest and be down: on a slab or a carpet there, say. */
     private static final double RESTING = 0.5;
@@ -478,7 +486,7 @@ public final class WorkerFlight {
         flight.landY = Mth.clamp(topUnder(level, flight.goalX, flight.goalZ, half), tile.getY() - 1.0, tile.getY());
         flight.route = route(mob, flight, half);
         flight.gone = 0;
-        flight.profile = profile(level, flight.route, half, mob.getY(), flight.landY);
+        flight.profile = profile(mob, flight, flight.route);
         double peak = flight.profile.peak();
         double upAndDown = Math.abs(peak - mob.getY()) + Math.abs(peak - flight.landY);
         flight.giveUpAt = now + SPARE_TICKS + (long) ((flight.route.length() + upAndDown) / BLOCKS_PER_TICK);
@@ -493,7 +501,8 @@ public final class WorkerFlight {
      * (as far out as {@link #RUN_IN}, or as it is, if it's nearer) is in the way of a climb or a
      * landing as it likes them. Then it's by way of a point
      * a little way out the nearest way round that is clear, at either end; straight after all
-     * where no way is.
+     * where no way is. Between those it goes round what's less flying to go round than over (see
+     * {@link FlightDetour}): a lamp post, not a wall.
      */
     private static FlightRoute route(Mob mob, Flight flight, double half) {
         Level level = mob.level();
@@ -501,8 +510,12 @@ public final class WorkerFlight {
         double fromZ = mob.getZ();
         double toX = flight.goalX;
         double toZ = flight.goalZ;
-        double[] xs = {fromX, toX, toX, toX};
-        double[] zs = {fromZ, toZ, toZ, toZ};
+        double[] xs = new double[4 + FlightDetour.MOST_TURNS];
+        double[] zs = new double[xs.length];
+        xs[0] = fromX;
+        zs[0] = fromZ;
+        xs[1] = toX;
+        zs[1] = toZ;
         double across = Math.hypot(toX - fromX, toZ - fromZ);
         if (across < RUN) {
             return new FlightRoute(xs, zs, 2);
@@ -513,7 +526,7 @@ public final class WorkerFlight {
         double backX = (fromX - toX) / across;
         double backZ = (fromZ - toZ) / across;
         double roundIn =
-                turn(level, toX, toZ, backX, backZ, runIn, half, tops -> FlightProfile.landsOver(tops, STEP, landY));
+                turn(mob, flight, toX, toZ, backX, backZ, runIn, tops -> FlightProfile.landsOver(tops, STEP, landY));
         double nextX = toX + turnedX(backX, backZ, roundIn) * (roundIn == 0 ? 0 : runIn);
         double nextZ = toZ + turnedZ(backX, backZ, roundIn) * (roundIn == 0 ? 0 : runIn);
         int points = 1;
@@ -524,12 +537,29 @@ public final class WorkerFlight {
             double onX = (nextX - fromX) / next;
             double onZ = (nextZ - fromZ) / next;
             double roundOut = turn(
-                    level, fromX, fromZ, onX, onZ, RUN, half, tops -> FlightProfile.climbsOver(tops, STEP, startY));
+                    mob, flight, fromX, fromZ, onX, onZ, RUN, tops -> FlightProfile.climbsOver(tops, STEP, startY));
             if (roundOut != 0) {
                 xs[points] = fromX + turnedX(onX, onZ, roundOut) * RUN;
                 zs[points] = fromZ + turnedZ(onX, onZ, roundOut) * RUN;
                 points++;
             }
+        }
+        // Round what's between those, where that's less flying than over it
+        double[] round = FlightDetour.round(
+                xs[points - 1],
+                points == 1 ? mob.getY() : Double.POSITIVE_INFINITY,
+                zs[points - 1],
+                nextX,
+                roundIn == 0 ? landY : Double.POSITIVE_INFINITY,
+                nextZ,
+                half,
+                (x, z) -> level.hasChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z))
+                        ? columnTop(level, x, z)
+                        : Double.POSITIVE_INFINITY);
+        for (int i = 0; i < round.length; i += 2) {
+            xs[points] = round[i];
+            zs[points] = round[i + 1];
+            points++;
         }
         if (roundIn != 0) {
             xs[points] = nextX;
@@ -548,13 +578,13 @@ public final class WorkerFlight {
      * blocks out). 0 if straight out is clear (no turn needed), or no way is.
      */
     private static double turn(
-            Level level,
+            Mob mob,
+            Flight flight,
             double x,
             double z,
             double dirX,
             double dirZ,
             double run,
-            double half,
             Predicate<double[]> clear) {
         double[] tops = new double[(int) (run / STEP) + 1];
         for (int turn = 0; turn <= TURNS.length; turn++) {
@@ -562,7 +592,7 @@ public final class WorkerFlight {
             double outX = turnedX(dirX, dirZ, round);
             double outZ = turnedZ(dirX, dirZ, round);
             for (int i = 0; i < tops.length; i++) {
-                tops[i] = topUnder(level, x + outX * i * STEP, z + outZ * i * STEP, half);
+                tops[i] = topOnWay(mob, flight, x + outX * i * STEP, z + outZ * i * STEP);
             }
             if (clear.test(tops)) {
                 return round;
@@ -586,15 +616,18 @@ public final class WorkerFlight {
      * each of even steps {@link #STEP} or less apart, the highest top of what's under its body
      * there and half a step either side. Only under its body: anything a block beside the way (the
      * chest beside its tile, say) kept it up over its tile, and it came straight down from there.
+     * And not what it's right beside at either end (see {@link #topOnWay}).
      */
-    private static FlightProfile profile(Level level, FlightRoute route, double half, double startY, double landY) {
+    private static FlightProfile profile(Mob mob, Flight flight, FlightRoute route) {
+        double startY = mob.getY();
+        double landY = flight.landY;
         double length = Math.max(route.length(), 1.0e-3);
         int steps = Math.max(1, (int) Math.ceil(length / STEP));
         double[] tops = new double[steps + 1];
         Arrays.fill(tops, Double.NEGATIVE_INFINITY);
         for (int i = 0; i <= 2 * steps; i++) {
             double along = length * i / (2.0 * steps);
-            double top = topUnder(level, route.xAt(along), route.zAt(along), half);
+            double top = topOnWay(mob, flight, route.xAt(along), route.zAt(along));
             tops[i / 2] = Math.max(tops[i / 2], top);
             tops[(i + 1) / 2] = Math.max(tops[(i + 1) / 2], top);
         }
@@ -693,8 +726,27 @@ public final class WorkerFlight {
         flight.headZ = turnedZ(flight.headX, flight.headZ, turned);
         flight.headX = headX;
 
-        // How fast: up to speed from a standstill, slower into a sharp turn and as it comes in
-        double fastest = SLOWEST + FASTER_OUT * left;
+        // What's ahead, the way it's going. Something beside its way that it's headed into: round
+        // for its way where it is, and straight up only if that's no way either
+        double next = Math.min(Math.max(flew, MOVING), across);
+        Ahead seen = lookAhead(mob, flight, next, aimX, aimZ);
+        boolean wall = seen.wall;
+        if (seen.blocked) {
+            flight.headX = aimX / aim;
+            flight.headZ = aimZ / aim;
+            wall = !mob.level()
+                    .noBlockCollision(mob, mob.getBoundingBox().move(flight.headX * next, 0, flight.headZ * next));
+        }
+        if (wall) {
+            flight.climbing = true;
+            flight.slope = 0;
+            send(mob, flight, 0, 1, 0);
+            return true;
+        }
+
+        // How fast: up to speed from a standstill, slower into a sharp turn, past something close
+        // beside its way, and as it comes in
+        double fastest = seen.beside ? SLOWEST : SLOWEST + FASTER_OUT * left;
         double turnLeft = Math.abs(turn - turned);
         if (turnLeft > EASY_TURN) {
             fastest = Math.min(fastest, 1.0 - (1.0 - SLOWEST) * (turnLeft - EASY_TURN) / (HARD_TURN - EASY_TURN));
@@ -712,35 +764,103 @@ public final class WorkerFlight {
         double slope = Math.max((height - y) / ahead, -FlightProfile.STEEP);
         slope = Mth.clamp(slope, flight.slope - PITCHES, flight.slope + PITCHES);
 
-        // What's ahead on its heading. Where it'll be next: no lower than that, and if it's in the
-        // way (there's no getting over it going on), straight up first
-        Level level = mob.level();
-        double half = half(mob);
-        double next = Math.min(Math.max(flew, MOVING), across);
-        double nextTop = topUnder(level, x + flight.headX * next, z + flight.headZ * next, half);
-        if (nextTop <= flight.ceiling) {
-            double over = (nextTop - y) / next;
-            if (over > FlightProfile.STEEP) {
-                flight.climbing = true;
-                flight.slope = 0;
-                send(mob, flight, 0, 1, 0);
-                return true;
-            }
-            slope = Math.max(slope, over);
-        }
-        // And a little further on: over it before it's there
-        for (double looks : LOOKS_AHEAD) {
-            if (looks <= across) {
-                double top = topUnder(level, x + flight.headX * looks, z + flight.headZ * looks, half);
-                // By as much as its way clears things by (see FlightProfile): less as it comes in to land
-                double margin = Math.min(FlightProfile.MARGIN, 0.5 * FlightProfile.landing(across - looks));
-                slope = Math.max(slope, (Math.min(top + margin, flight.ceiling) - y) / looks);
-            }
-        }
+        slope = Math.max(slope, seen.slope);
         flight.climbing = slope > CLIMBING;
         flight.slope = slope;
         send(mob, flight, flight.headX, slope, flight.headZ);
         return true;
+    }
+
+    /**
+     * What's ahead of a flier, the way it's going: the least steeply up it can go on ({@code slope}),
+     * whether what's next is in its way with no getting over it going on ({@code wall}), whether
+     * what's next is something beside its way that it's headed into ({@code blocked}), and whether
+     * there's something beside its way next or a little further on ({@code beside}).
+     */
+    private record Ahead(double slope, boolean wall, boolean blocked, boolean beside) {}
+
+    /**
+     * What's ahead of the mob the way it's going: {@code next} blocks on, where it'll be next, and
+     * a little further, turning as it is for the point {@code (aimX, aimZ)} off from it. It goes
+     * no lower than what's there, and over it before it's there.
+     *
+     * <p>Unless that's higher than its way goes there: then it's beside its way, not on it (a lamp
+     * post a turn is taking it close by), and it isn't to climb over that, as it did, five blocks
+     * up beside every post it turned near. It slows, which has it turn sharper, back onto its way.
+     *
+     * <p>And what's higher than it counts only if it's higher than anything it's over already, or
+     * its body would run into it. Right beside a post, the edge of its body over the post's column
+     * of blocks, it isn't under the post's top, and flying on beside it doesn't put it there.
+     */
+    private static Ahead lookAhead(Mob mob, Flight flight, double next, double aimX, double aimZ) {
+        Level level = mob.level();
+        double half = half(mob);
+        double x = mob.getX();
+        double y = mob.getY();
+        double z = mob.getZ();
+        double under = topUnder(level, x, z, half);
+        double slope = Double.NEGATIVE_INFINITY;
+        boolean beside = false;
+        double nextX = flight.headX * next;
+        double nextZ = flight.headZ * next;
+        double nextTop = topUnder(level, x + nextX, z + nextZ, half);
+        if (nextTop <= flight.ceiling && isInItsWay(mob, nextTop, under, nextX, nextZ)) {
+            if (nextTop > flight.profile.heightAt(flight.gone + next) + BESIDE_ITS_WAY) {
+                return new Ahead(slope, false, true, true);
+            }
+            slope = (nextTop - y) / next;
+            if (slope > FlightProfile.STEEP) {
+                return new Ahead(slope, true, false, false);
+            }
+        }
+        // Further on it's turned some more: as sharply a block as it's turning now
+        double across = Math.hypot(flight.goalX - x, flight.goalZ - z);
+        double turns = Math.min(SHARPEST_TURN, TURN_PULL / next) / next;
+        double onX = 0;
+        double onZ = 0;
+        double headX = flight.headX;
+        double headZ = flight.headZ;
+        double looked = 0;
+        for (double looks : LOOKS_AHEAD) {
+            if (looks > across) {
+                break;
+            }
+            while (looked < looks) {
+                double on = Math.min(LOOK_STEP, looks - looked);
+                double toX = aimX - onX;
+                double toZ = aimZ - onZ;
+                double round = Mth.clamp(
+                        Math.atan2(headX * toZ - headZ * toX, headX * toX + headZ * toZ), -turns * on, turns * on);
+                double turnedX = turnedX(headX, headZ, round);
+                headZ = turnedZ(headX, headZ, round);
+                headX = turnedX;
+                onX += headX * on;
+                onZ += headZ * on;
+                looked += on;
+            }
+            double top = topUnder(level, x + onX, z + onZ, half);
+            if (isInItsWay(mob, top, under, onX, onZ)) {
+                if (top > flight.profile.heightAt(flight.gone + looks) + BESIDE_ITS_WAY) {
+                    beside = true;
+                } else {
+                    // By as much as its way clears things by (see FlightProfile): less as it comes in to land
+                    double margin = Math.min(FlightProfile.MARGIN, 0.5 * FlightProfile.landing(across - looks));
+                    slope = Math.max(slope, (Math.min(top + margin, flight.ceiling) - y) / looks);
+                }
+            }
+        }
+        return new Ahead(slope, false, false, beside);
+    }
+
+    /**
+     * Whether something {@code top} high, {@code (x, z)} off from the mob, is something for it to
+     * be over by the time it's there: it's lower than the mob (not to be come down into), higher
+     * than anything the mob's over where it is ({@code under}), or the mob would run into it.
+     */
+    private static boolean isInItsWay(Mob mob, double top, double under, double x, double z) {
+        return top <= mob.getY()
+                || top > under
+                || !mob.level().noBlockCollision(mob, mob.getBoundingBox().move(x, 0, z));
     }
 
     /** Its throttle a tick on, heading for {@code wanted}: no quicker a change than it can make. */
@@ -867,6 +987,31 @@ public final class WorkerFlight {
     public static void forget(Mob mob) {
         land(mob);
         GROUNDED.remove(mob);
+    }
+
+    /**
+     * The highest top of what's under the mob's body, its middle at {@code (x, z)} on its flight's
+     * way. Not what it's right beside where it is, or where it's to land: the edge of its body
+     * over a lamp post's column of blocks, it isn't under the post's top (see
+     * {@link FlightDetour#isBeside}).
+     */
+    private static double topOnWay(Mob mob, Flight flight, double x, double z) {
+        Level level = mob.level();
+        double half = half(mob);
+        double top = Double.NEGATIVE_INFINITY;
+        for (int blockX = Mth.floor(x - half); blockX <= Mth.floor(x + half); blockX++) {
+            for (int blockZ = Mth.floor(z - half); blockZ <= Mth.floor(z + half); blockZ++) {
+                double column = columnTop(level, blockX, blockZ);
+                if (column > top
+                        && !FlightDetour.isBeside(
+                                blockX, blockZ, column, half, mob.getX(), mob.getY(), mob.getZ(), x, z)
+                        && !FlightDetour.isBeside(
+                                blockX, blockZ, column, half, flight.goalX, flight.landY, flight.goalZ, x, z)) {
+                    top = column;
+                }
+            }
+        }
+        return top;
     }
 
     /** Half the mob's width, a hair less: a body that just fits a block isn't over the next. */

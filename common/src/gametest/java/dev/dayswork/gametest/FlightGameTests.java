@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -36,6 +37,9 @@ public class FlightGameTests {
     private static final double LOW_IN = 0.6;
 
     private static final double BLOCK_OUT = 1;
+    // How high up (in blocks) the lamp posts' lanterns hang: lower than their tops, higher than a flight over open
+    // ground
+    private static final double LAMP_POST = 3;
     // How high up (in blocks) is up on the tree, and how long (ticks) it may sit there with what it picked up
     private static final double PERCHED_UP = 4;
     private static final int PERCHED_TICKS = 40;
@@ -76,6 +80,60 @@ public class FlightGameTests {
             helper.assertValueEqual(carried(pidgey, Items.WHEAT), 4, WHEAT_CARRIED);
             helper.assertTrue(flight[0] == 1 && flight[1] >= CRUISING, "it flew there (highest " + flight[1] + ")");
             helper.assertTrue(!pidgey.isFlying(), "it's landed");
+        });
+    }
+
+    /** A lamp post: a post five blocks up, an arm out from the top of it ({@code armX} blocks east), a lantern hung from that. */
+    private static void lampPost(GameTestHelper helper, int x, int z, int armX) {
+        helper.setBlock(new BlockPos(x, 1, z), Blocks.STRIPPED_SPRUCE_LOG);
+        helper.setBlock(new BlockPos(x, 2, z), Blocks.STRIPPED_SPRUCE_LOG);
+        for (int y = 3; y <= 5; y++) {
+            helper.setBlock(new BlockPos(x, y, z), Blocks.OAK_FENCE);
+        }
+        helper.setBlock(new BlockPos(x + armX, 5, z), Blocks.OAK_FENCE);
+        helper.setBlock(
+                new BlockPos(x + armX, 4, z), Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+        helper.setBlock(new BlockPos(x, 6, z), Blocks.OAK_TRAPDOOR);
+        helper.setBlock(new BlockPos(x + armX, 6, z), Blocks.OAK_TRAPDOOR);
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_lamp_posts", timeoutTicks = 800)
+    public void aWorkerThatFliesGoesRoundLampPostsNotOverThem(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        // Two on its way, straight from where it is to the wheat
+        lampPost(helper, 5, 5, 1);
+        lampPost(helper, 10, 10, -1);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(14, 1, 14), new ItemStack(Items.WHEAT, 4));
+        double[] flight = watchFlight(helper, pidgey);
+        boolean[] flewInto = {false};
+        helper.onEachTick(() -> flewInto[0] |= WorkerFlight.isFlying(pidgey) && pidgey.horizontalCollision);
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(carried(pidgey, Items.WHEAT), 4, WHEAT_CARRIED);
+            helper.assertTrue(flight[0] == 1 && flight[1] >= CRUISING, "it flew there (highest " + flight[1] + ")");
+            helper.assertTrue(flight[1] < LAMP_POST, "it flew over the lamp posts (highest " + flight[1] + ")");
+            helper.assertTrue(!flewInto[0], "it flew into something");
+        });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_beside_lamp_post", timeoutTicks = 800)
+    public void aWorkerRightBesideALampPostFliesOffNotUpOverIt(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        // The wheat right beside the post: it picks it up from there, and flies back with it
+        lampPost(helper, 5, 11, 1);
+        BlockPos chest = new BlockPos(1, 1, 4);
+        helper.setBlock(chest, Blocks.CHEST);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(5, 1, 12), new ItemStack(Items.WHEAT, 4));
+        double[] flight = watchFlight(helper, pidgey);
+
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, WHEAT_IN_CHEST);
+            helper.assertTrue(flight[0] == 1, "it flew");
+            helper.assertTrue(flight[1] < LAMP_POST, "it flew up over the lamp post (highest " + flight[1] + ")");
         });
     }
 
@@ -269,10 +327,15 @@ public class FlightGameTests {
     public void aFlyingWorkerWhoseJobGoesComesDownUnhurt(GameTestHelper helper) {
         Workers.isolate(helper);
         Scenes.floor(helper, Blocks.GRASS_BLOCK);
-        // A wall 12 high on its way, so it climbs well past what it can fall without getting hurt
+        // A wall 12 high on its way, and round the arena so there's no end of it to go round: it
+        // climbs well past what it can fall without getting hurt
         for (int y = 1; y <= 12; y++) {
-            for (int x = 0; x <= 10; x++) {
-                helper.setBlock(new BlockPos(x, y, 8), Blocks.STONE);
+            for (int i = 0; i <= 15; i++) {
+                helper.setBlock(new BlockPos(i, y, 8), Blocks.STONE);
+                helper.setBlock(new BlockPos(i, y, 0), Blocks.STONE);
+                helper.setBlock(new BlockPos(i, y, 15), Blocks.STONE);
+                helper.setBlock(new BlockPos(0, y, i), Blocks.STONE);
+                helper.setBlock(new BlockPos(15, y, i), Blocks.STONE);
             }
         }
         PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
