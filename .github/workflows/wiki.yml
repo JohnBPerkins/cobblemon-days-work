@@ -51,8 +51,11 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Read only: build.yml's gradle-cache job is the one that saves it
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
 
       # The build job's cache (see build.yml), restore only.
       - name: Restore Loom project files
