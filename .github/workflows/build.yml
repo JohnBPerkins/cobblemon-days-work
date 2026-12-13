@@ -19,13 +19,14 @@ permissions:
 # Supported Cobblemon range (currently 1.8.0 to 1.8.x):
 #   oldest: cobblemon_version in gradle.properties (what `build` compiles and releases against),
 #     and OLDEST_COBBLEMON below
-#   newest: the last version in the gametest/boot matrices below
+#   newest: the last version in the gametest/boot matrices below, and NEWEST_COBBLEMON
 #   players: the Cobblemon range in fabric.mod.json and neoforge.mods.toml
 #   wiki: wiki_cobblemon_version in gradle.properties (whose Pokémon the wiki lists; see wiki.yml)
 # To support a newer Cobblemon, update the matrices and widen both metadata ranges.
 env:
   FABRIC_INSTALLER_VERSION: "1.1.2"
   OLDEST_COBBLEMON: "1.8.0"
+  NEWEST_COBBLEMON: "1.8.4"
 
 jobs:
   build:
@@ -40,10 +41,12 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Caches the Gradle distribution, dependencies, and Loom's shared files. Only runs on main
-      # save this cache; PR runs restore it read-only.
+      # Restores the Gradle distribution, dependencies, and Loom's shared files that the
+      # gradle-cache job (below) saved. Read only, here and in every other job but that one.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
 
       # Loom keeps project-specific Minecraft jars (remapped, with our access widener/transformer
       # applied) in .gradle/loom-cache inside the repo, which setup-gradle doesn't cache. Restored
@@ -124,6 +127,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
 
       # The build job's cache (same key), so the Minecraft jars aren't remapped again. Restore
       # only: the build job saves it.
@@ -175,6 +180,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
 
       # Its own Loom cache, without remapped mods: a remapped Cobblemon restored from another
       # configuration's cache once crashed the dev server on startup (Kotlin metadata still naming
@@ -236,22 +243,18 @@ jobs:
   # to run, so it's compared with main rather than held to a fixed budget.
   # A job per scenario, so the three run side by side: main's and this change's of all three in
   # one job took 15 to 18 minutes, twice as long as any other job here.
-  # A job id per loader (the steps are the same: stress-neoforge repeats them by alias), not a
-  # loader in the matrix, for setup-gradle's cache: only the dense job saves one, on main, and the
-  # other two restore "the most recent entry saved for the same job id", which is then their own
-  # loader's. With one job id for both, that could be the other loader's, without this one's
-  # dependencies. Three more saved for each loader wouldn't fit in the repo's 10 GB of caches.
-  stress-fabric:
-    name: stress (fabric, ${{ matrix.scenario }})
+  stress:
+    name: stress (${{ matrix.loader }}, ${{ matrix.scenario }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      LOADER: fabric
-    strategy: &stress-strategy
+      LOADER: ${{ matrix.loader }}
+    strategy:
       fail-fast: false
       matrix:
+        loader: [fabric, neoforge]
         scenario: [dense, spread, night]
-    steps: &stress-steps
+    steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -266,7 +269,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.scenario != 'dense' }}
+          cache-read-only: true
 
       # The in-game tests' cache for this loader and the oldest Cobblemon, which is what this runs
       # against (cobblemon_version in gradle.properties): the same files, so not half a GB more
@@ -328,14 +331,52 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  stress-neoforge:
-    name: stress (neoforge, ${{ matrix.scenario }})
+  # The one job that saves setup-gradle's caches (the Gradle distribution, every dependency, Loom's
+  # shared files), on main only; every other job restores what it saved. Each job saving its own
+  # came to 8 GB of mostly the same files (a 430 MB Gradle home and a 600 MB dependencies bundle
+  # for each of eight jobs), which with the Loom caches is more than the repo's 10 GB: whatever was
+  # used longest ago was dropped, and the jobs that had lost theirs downloaded it all again.
+  # So it has to use everything the other jobs do. What it doesn't use isn't saved (setup-gradle
+  # leaves out the files a job didn't touch), and a job that needs it downloads it on every run:
+  # add that here. With no other job saving, "the most recent entry", which is what a job falls
+  # back to when it has none of its own, is always this one's.
+  gradle-cache:
+    name: gradle cache
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      LOADER: neoforge
-    strategy: *stress-strategy
-    steps: *stress-steps
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # The build job's cache (same key), so the Minecraft jars aren't remapped again
+      - name: Restore Loom project files
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .gradle/loom-cache
+            */.gradle/loom-cache
+          key: loom-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/*.accesswidener', '**/accesstransformer.cfg') }}
+          restore-keys: |
+            loom-${{ runner.os }}-
+
+      # Lint and the unit tests as they're run (their tools are only downloaded by running them;
+      # not Fabric's in-game tests, which `check` runs too), then what every source set compiles
+      # and runs against, at both ends of the Cobblemon range
+      - name: Use every dependency
+        run: |
+          ./gradlew check -x :fabric:runGameTest
+          ./gradlew --init-script .github/scripts/resolve_classpaths.init.gradle resolveClasspaths
+          ./gradlew --init-script .github/scripts/resolve_classpaths.init.gradle resolveClasspaths -Pcobblemon_version="$NEWEST_COBBLEMON"
 
   # Starts a real dedicated server with the jars `build` produced plus real Cobblemon releases from
   # Modrinth, on both loaders and at both ends of the supported Cobblemon range. Catches what
