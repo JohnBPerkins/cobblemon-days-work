@@ -3,7 +3,9 @@ package dev.dayswork.ai.path;
 /**
  * How high a flight goes along its way (see {@link WorkerFlight}): up from where it is at
  * {@link #UP}, along {@link #CLEARANCE} over what's below, down at {@link #DOWN} and levelling
- * off into its tile (the last {@link #FLARE} blocks), with the corners between rounded. A short
+ * off into its tile (the last {@link #FLARE} blocks), with the corners between rounded. Between
+ * two things it goes up over it holds its height: it doesn't follow the ground down and up again
+ * (over a field of fences and trees that had it bobbing all the way). A short
  * hop never gets to full height: its climb runs straight into its way down. One in the air
  * already doesn't climb for a hop at all: it holds its height until its way down comes to it.
  *
@@ -124,6 +126,7 @@ final class FlightProfile {
             cruise[i] = tops[i] + CLEARANCE;
         }
         limitSlopes(cruise, step, UP, DOWN);
+        holdBetweenPeaks(cruise);
 
         // As high as it can have climbed to from where it is, and can still come down from onto its
         // tile: each goes on from whatever it had to go over on the way, not back down behind it
@@ -170,6 +173,24 @@ final class FlightProfile {
         }
         for (int i = heights.length - 2; i >= 0; i--) {
             heights[i] = Math.max(heights[i], heights[i + 1] - up * step);
+        }
+    }
+
+    /**
+     * Raise {@code heights} so they go up to their highest and down from it, once: level across
+     * every dip between two higher stretches, not down into it and up again.
+     */
+    private static void holdBetweenPeaks(double... heights) {
+        int n = heights.length;
+        double[] after = new double[n];
+        after[n - 1] = heights[n - 1];
+        for (int i = n - 2; i >= 0; i--) {
+            after[i] = Math.max(heights[i], after[i + 1]);
+        }
+        double before = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) {
+            before = Math.max(before, heights[i]);
+            heights[i] = Math.min(before, after[i]);
         }
     }
 

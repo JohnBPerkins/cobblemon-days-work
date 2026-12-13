@@ -150,6 +150,32 @@ class FlightProfileTest {
     }
 
     @Test
+    void itHoldsItsHeightBetweenThingsItGoesOverNotDownAndUpWithEachOne() {
+        double[] tops = flat(40);
+        put(tops, 8, 8.5, 1.5); // a fence
+        put(tops, 15, 18, 5); // a tree
+        put(tops, 24, 24.5, 1.5); // another fence
+        put(tops, 29, 31, 4); // and a lower tree
+        FlightProfile profile = over(tops, GROUND);
+        assertClears(profile, tops);
+        assertUpThenDown(profile, 0, 40);
+        // Up over the higher tree by as much as it flies over the ground, and no higher before it
+        assertEquals(GROUND + 5 + FlightProfile.CLEARANCE, profile.peak(), EPS);
+        assertTrue(profile.heightAt(6) < GROUND + 5, "up at the tree's height from the start");
+        // Past the last of them it's back down to the ground's
+        assertEquals(GROUND + FlightProfile.CLEARANCE, profile.heightAt(34), 0.5);
+    }
+
+    @Test
+    void overGroundThatFallsAwayItComesDownWithIt() {
+        double[] tops = flat(60);
+        put(tops, 0, 20, 8); // off a hilltop
+        FlightProfile profile = over(tops, GROUND + 8);
+        assertUpThenDown(profile, 0, 60);
+        assertEquals(GROUND + FlightProfile.CLEARANCE, profile.heightAt(44), EPS);
+    }
+
+    @Test
     void itLandsOnTopOfAPillar() {
         double[] tops = flat(20);
         tops[tops.length - 1] = GROUND + 6;
