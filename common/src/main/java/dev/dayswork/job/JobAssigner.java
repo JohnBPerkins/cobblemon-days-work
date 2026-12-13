@@ -314,7 +314,7 @@ final class JobAssigner {
         for (BlockPos chestPos : scanner.chestsNear(workerPos, (DELIVERY_SEARCH_RADIUS >> 4) + 1)) {
             if (Math.abs(chestPos.getX() - workerPos.getX()) > DELIVERY_SEARCH_RADIUS
                     || Math.abs(chestPos.getZ() - workerPos.getZ()) > DELIVERY_SEARCH_RADIUS
-                    || Math.abs(chestPos.getY() - workerPos.getY()) > DELIVERY_SEARCH_VERTICAL) {
+                    || Math.abs(chestPos.getY() - workerPos.getY()) > deliveryReachUpAndDown(worker)) {
                 continue;
             }
             if (!nearEnoughToOwner(worker, chestPos)) {
@@ -429,7 +429,7 @@ final class JobAssigner {
         for (BlockPos chestPos : scanner.chestsNear(workerPos, (DELIVERY_SEARCH_RADIUS >> 4) + 1)) {
             if (Math.abs(chestPos.getX() - workerPos.getX()) <= DELIVERY_SEARCH_RADIUS
                     && Math.abs(chestPos.getZ() - workerPos.getZ()) <= DELIVERY_SEARCH_RADIUS
-                    && Math.abs(chestPos.getY() - workerPos.getY()) <= DELIVERY_SEARCH_VERTICAL
+                    && Math.abs(chestPos.getY() - workerPos.getY()) <= deliveryReachUpAndDown(worker)
                     && !isRecentlyUnreachable(worker, chestPos)
                     && JobChecks.isJobStillThere(level, JobType.FETCH_FOOD, chestPos)) {
                 chests.add(chestPos);
@@ -903,6 +903,18 @@ final class JobAssigner {
     }
 
     /**
+     * How far up or down from a worker a chest may be for it to deliver to (or fetch from): for
+     * one that flies, as far as across. Perched with what it had picked up more than
+     * {@link #DELIVERY_SEARCH_VERTICAL} above its chests (a treetop), it had nowhere to deliver
+     * until it happened to wander down.
+     */
+    private int deliveryReachUpAndDown(WorkerInfo worker) {
+        return WorkerFlight.canFly(workers.entity(worker.pokemonUUID))
+                ? DELIVERY_SEARCH_RADIUS
+                : DELIVERY_SEARCH_VERTICAL;
+    }
+
+    /**
      * Whether an entity can walk to a spot, and the path there if it can. {@link Reach#UNKNOWN}
      * when no path can be planned at the moment: it's in the air (just sent out and still dropping,
      * mid-jump, ...). That isn't "unreachable"; treating it as such made workers skip the jobs right
@@ -932,15 +944,28 @@ final class JobAssigner {
         if (entity.onGround() && entity.blockPosition().equals(standPos)) {
             return new WorkerPathfinder.Result(Reach.YES, null);
         }
+        // One up in the air already flies there if it can, however near (see WorkerNavigator.walkTo):
+        // nothing to plan. Asked of its own navigation instead, a chest the other side of a wall
+        // from where it had just picked something up from the air was out of reach
+        if (WorkerFlight.isAloft(entity) && WorkerFlight.canFlyTo(entity, standPos)) {
+            return new WorkerPathfinder.Result(Reach.YES, null);
+        }
+        // On its way down from a flight, to somewhere it can't fly: judged from where it lands. Its own
+        // navigation, asked from the air, found ways it then couldn't walk (in under a roof, from
+        // inside a fence), and it stood holding the job until that ran out
+        if (WorkerFlight.isComingDown(entity)) {
+            return new WorkerPathfinder.Result(Reach.UNKNOWN, null);
+        }
         if (WorkerPathfinder.handles(entity)) {
             // A far or high-up trip it can fly is flown (see WorkerFlight): nothing to plan, the sky's
             // clear. So is a near one there's no walking.
-            boolean canFly = WorkerFlight.canFlyTo(entity, standPos);
-            if (canFly && WorkerFlight.isWorthFlying(entity, standPos)) {
+            if (WorkerFlight.isWorthFlying(entity, standPos)) {
                 return new WorkerPathfinder.Result(Reach.YES, null);
             }
             WorkerPathfinder.Result walk = WorkerPathfinder.find(entity, standPos, farTrip);
-            return walk.reach() == Reach.NO && canFly ? new WorkerPathfinder.Result(Reach.YES, null) : walk;
+            return walk.reach() == Reach.NO && WorkerFlight.canFlyTo(entity, standPos)
+                    ? new WorkerPathfinder.Result(Reach.YES, null)
+                    : walk;
         }
         net.minecraft.world.level.pathfinder.Path path = entity.getNavigation().createPath(standPos, 1);
         if (path == null) {

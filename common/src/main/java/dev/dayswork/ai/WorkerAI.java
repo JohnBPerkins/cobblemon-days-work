@@ -243,8 +243,7 @@ public class WorkerAI {
                 || entity.blockPosition().closerThan(leg, 2)
                 || level.getGameTime() - state.getHomewardSince() > HOME_LEG_TICKS) {
             state.setHomeward(null, level.getGameTime());
-            WorkerNavigator.forget(entity);
-            entity.getNavigation().stop();
+            WorkerNavigator.stop(entity);
             return false;
         }
         navigateToJob(entity, leg, walkSpeed(), true);
@@ -271,8 +270,7 @@ public class WorkerAI {
         BlockPos standPos =
                 WorkPositions.standingPosFor(level, reservation.getStationPos(), reservation.getJobType(), entity);
         if (standPos != null && WorkerNavigator.isHeadingTo(entity, standPos)) {
-            entity.getNavigation().stop();
-            WorkerNavigator.forget(entity);
+            WorkerNavigator.stop(entity);
         }
     }
 
@@ -351,7 +349,12 @@ public class WorkerAI {
         // the job (at work it's stopped every tick, see workAtJob). Taken for one, a worker not
         // quite on its stand tile counted as still on its way, and its step started over each
         // time its owner moved: its move began again and again, and the work never got done.
+        // Not while it flies there: the flight lands it on its tile. Taken for there a little way off
+        // and up, it was stopped there, and Cobblemon stops a Pokémon flying when its navigation is
+        // stopped within 2 blocks of the ground, so it dropped (see WorkerFlight)
+        boolean flying = WorkerFlight.isFlying(entity) || WorkerFlight.isComingDown(entity);
         boolean walkEnded = state.hasWalkedToJob()
+                && !flying
                 && (entity.getNavigation().isDone() || !WorkerNavigator.isHeadingTo(entity, standPos));
         // Where exactly it stands: the middle of its tile, or of the bed it lies in (a 2 by 2 bed's
         // middle is where its four blocks meet)
@@ -421,9 +424,10 @@ public class WorkerAI {
             dropJob(pokemon, entity, state);
             return false;
         }
-        boolean arrived = (onStand && (!mustBeInStance || inStance))
-                || (inStance && (distanceSq <= ARRIVAL_DISTSQ || walkEnded))
-                || (walkEnded && nextToStand && !mustBeInStance);
+        boolean arrived = !flying
+                && ((onStand && (!mustBeInStance || inStance))
+                        || (inStance && (distanceSq <= ARRIVAL_DISTSQ || walkEnded))
+                        || (walkEnded && nextToStand && !mustBeInStance));
         if (arrived) {
             return workAtJob(pokemon, entity, level, state, reservation);
         }
@@ -668,8 +672,7 @@ public class WorkerAI {
      * failures, telling JobManager) is the caller's, before this.
      */
     private static void dropJob(Pokemon pokemon, Mob entity, WorkerState state) {
-        entity.getNavigation().stop(); // don't keep walking to it
-        WorkerNavigator.forget(entity);
+        WorkerNavigator.stop(entity); // don't keep walking to it
         state.clearReservation();
         WorkerStateManager.save(pokemon, state);
     }

@@ -5,7 +5,9 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.function.Predicate;
@@ -66,6 +68,12 @@ public final class WorkerPathfinder {
     private static final double GOAL_SLACK = 0.5 + 1.0e-3;
 
     private static final int[][] DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+
+    private static final int[][] STRAIGHT = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    // How far round a tile (moves, and blocks down in one) a tile to walk from or to is looked for
+    // (see nearestToWalkFrom): no further than a flier walks rather than flies (WorkerFlight.FLY_DISTANCE)
+    private static final int NEARBY_MOVES = 6;
+    private static final int NEARBY_DROP = 3;
     /**
      * From the start, its own node too: the search starts where the mob really is, which for one 1
      * to 2 blocks wide (steered by block corners) is half a block off its node.
@@ -168,6 +176,80 @@ public final class WorkerPathfinder {
             return Result.NO;
         }
         return new Result(Reach.YES, toPath(reached, standPos));
+    }
+
+    /**
+     * The nearest tile by foot to {@code standPos} where the body stands somewhere {@code wanted}
+     * passes (asked of where it stands on a tile: see {@link #standPointOn}), and from which the
+     * mob could walk on to {@code standPos}: {@code standPos} itself if it passes. For one that
+     * flies, where to come down for a tile with something over it. Null if there's none within
+     * {@link #NEARBY_MOVES} moves, or the mob doesn't fit on {@code standPos}.
+     */
+    @Nullable
+    public static BlockPos nearestToWalkFrom(Mob mob, BlockPos standPos, Predicate<Vec3> wanted) {
+        return nearest(new BodyClearance(mob), standPos, null, true, wanted);
+    }
+
+    /**
+     * The nearest tile by foot to where the mob is where its body stands somewhere {@code wanted}
+     * passes, and that it could walk to: the tile it's on, if it passes. For one that flies, where
+     * to take off from under something. Null if there's none within {@link #NEARBY_MOVES} moves.
+     */
+    @Nullable
+    public static BlockPos nearestToWalkTo(Mob mob, Predicate<Vec3> wanted) {
+        return nearest(new BodyClearance(mob), mob.blockPosition(), mob.position(), false, wanted);
+    }
+
+    /**
+     * The first tile the body stands somewhere {@code wanted} passes on, going out from
+     * {@code tile} a move at a time, by moves the body can make {@code towards} it (or away from
+     * it, from {@code at} on it: where the mob is, not the tile's middle). Tile to tile and
+     * straight across only, so it's roughly what a walk between them takes: the walk itself is
+     * still to plan ({@link #find}).
+     */
+    @Nullable
+    private static BlockPos nearest(
+            BodyClearance body, BlockPos tile, @Nullable Vec3 at, boolean towards, Predicate<Vec3> wanted) {
+        body.searchIn(new AABB(tile).inflate(NEARBY_MOVES + body.halfWidth + 1.0));
+        Vec3 onTile = body.standPointOn(tile);
+        if (onTile != null && wanted.test(onTile)) {
+            return tile;
+        }
+        Vec3 from = at == null ? onTile : at;
+        if (from == null) {
+            return null;
+        }
+        Map<BlockPos, Vec3> reached = new HashMap<>();
+        reached.put(tile.immutable(), from);
+        List<BlockPos> ring = List.of(tile.immutable());
+        for (int moves = 1; moves <= NEARBY_MOVES && !ring.isEmpty(); moves++) {
+            List<BlockPos> next = new ArrayList<>();
+            for (BlockPos last : ring) {
+                Vec3 here = reached.get(last);
+                for (int[] d : STRAIGHT) {
+                    for (int dy = 1; dy >= -NEARBY_DROP; dy--) {
+                        BlockPos to = last.offset(d[0], dy, d[1]);
+                        Vec3 there = reached.containsKey(to) ? null : body.standPointOn(to);
+                        if (there == null) {
+                            continue;
+                        }
+                        boolean canMove = towards
+                                ? body.canMove(there.x, there.y, there.z, here.x, here.y, here.z)
+                                : body.canMove(here.x, here.y, here.z, there.x, there.y, there.z);
+                        if (!canMove) {
+                            continue;
+                        }
+                        if (wanted.test(there)) {
+                            return to;
+                        }
+                        reached.put(to, there);
+                        next.add(to);
+                    }
+                }
+            }
+            ring = next;
+        }
+        return null;
     }
 
     /**

@@ -279,8 +279,7 @@ public class JobManager {
             if (removed != null) {
                 // It was working until now: it stops where it is, rather than walk on to the job
                 // it's just dropped, and what's remembered of it as a worker goes
-                entity.getNavigation().stop();
-                WorkerNavigator.forget(entity);
+                WorkerNavigator.stop(entity);
                 assigner.forget(uuid);
                 workers.forgetEntity(uuid);
                 state.setCantDeliver(false);

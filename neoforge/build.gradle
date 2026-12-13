@@ -9,6 +9,13 @@ architectury {
 
 loom {
     accessWidenerPath = project(":common").file("src/main/resources/dayswork.accesswidener")
+    runs {
+        client {
+            // The same player every run, as on Fabric: left to itself the dev client is a new
+            // "Player123" each time, and a world's party and PC belong to the player that made them.
+            programArgs "--username", "Dev"
+        }
+    }
 }
 
 configurations {

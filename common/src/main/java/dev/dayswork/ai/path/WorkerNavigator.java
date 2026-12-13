@@ -80,15 +80,33 @@ public final class WorkerNavigator {
      * trough or a bed: see WorkerPathfinder.find).
      */
     public static void walkTo(Mob mob, BlockPos goal, double speed, boolean farTrip) {
-        PathNavigation navigation = mob.getNavigation();
         if (fliesTo(mob, goal)) {
             if (WorkerFlight.flyTo(mob, goal, speed)) {
-                WALKS.remove(mob);
+                BlockPos out = WorkerFlight.walksOutTo(mob);
+                if (out == null) {
+                    WALKS.remove(mob);
+                    return;
+                }
+                // Under something: it walks out to where it can take off, as it walks anywhere
+                Walk walk = WALKS.get(mob);
+                if (walk != null && walk.goal.equals(out) && walk.path == null) {
+                    // No walking out there after all
+                    WorkerFlight.giveUp(mob);
+                    WALKS.remove(mob);
+                    return;
+                }
+                walkOn(mob, out, speed, farTrip);
                 return;
             }
-            // Landed (there, or it gave up flying there): it walks from here
+            // Landed (there, or where it walks on from, or it gave up flying there): it walks from here
             WALKS.remove(mob);
         }
+        walkOn(mob, goal, speed, farTrip);
+    }
+
+    /** Walk the mob to stand on {@code goal}: the walking of {@link #walkTo}. */
+    private static void walkOn(Mob mob, BlockPos goal, double speed, boolean farTrip) {
+        PathNavigation navigation = mob.getNavigation();
         if (WorkerFlight.isComingDown(mob)) {
             return; // from a flight it's done with: it walks once it's down
         }
@@ -151,9 +169,22 @@ public final class WorkerNavigator {
     }
 
     /**
+     * Stop the mob going where it was going, and {@link #forget} its walk. One flying there isn't
+     * stopped where it is: it flies on down (see {@link WorkerFlight#land}), and its navigation,
+     * which the flight has stopped already, is left alone. Stopped within 2 blocks of the ground,
+     * Cobblemon has it not flying any more, and it dropped: after every pickup from the air.
+     */
+    public static void stop(Mob mob) {
+        forget(mob);
+        if (!WorkerFlight.isComingDown(mob)) {
+            mob.getNavigation().stop();
+        }
+    }
+
+    /**
      * Whether the mob goes to {@code goal} by air (see {@link WorkerFlight}): it's on its way there
-     * already, or it can fly there and it's far or high up, or there's no walking there (planned and
-     * found none).
+     * already, or it can fly there and it's up in the air already, far or high up, or there's no
+     * walking there (planned and found none).
      */
     private static boolean fliesTo(Mob mob, BlockPos goal) {
         if (WorkerFlight.isFlyingTo(mob, goal)) {
@@ -161,9 +192,15 @@ public final class WorkerNavigator {
         }
         Walk walk = WALKS.get(mob);
         boolean cantWalk = walk != null && walk.goal.equals(goal) && walk.path == null;
-        boolean flies = WorkerFlight.canFlyTo(mob, goal) && (cantWalk || WorkerFlight.isWorthFlying(mob, goal));
+        // One up there already (on its way down from a flight it's done with, or flown there by
+        // Cobblemon) flies on to a new goal, however near: brought down where it was to walk the
+        // rest, it came straight down beside its tile, and a walk from up there is one Cobblemon
+        // flies it along from point to point
+        boolean airborne = WorkerFlight.isAloft(mob);
+        boolean flies =
+                (airborne || cantWalk || WorkerFlight.isWorthFlying(mob, goal)) && WorkerFlight.canFlyTo(mob, goal);
         if (!flies && WorkerFlight.isFlying(mob)) {
-            // Its goal's changed to one it walks to (the next item, right by it): it comes down
+            // There's no flying to its new goal (it's under a roof, with nowhere near to come down): it comes down
             WorkerFlight.land(mob);
         }
         return flies;
