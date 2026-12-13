@@ -183,8 +183,8 @@ The test server doesn't wait between ticks, so the measured minute is thousands 
 "unpaced TPS" it reports is how many a second it could manage: headroom, not the 20 a real server
 aims for. MSPT means the same either way; 20 TPS needs 50 or less.
 
-**In CI**, the `stress` job runs main's stress test and then this change's, on the same runner, and
-fails if any scenario's mean MSPT is more than 20% higher (and by at least half a millisecond):
+**In CI**, each scenario has a `stress` job per loader, which runs main's and then this change's, on
+the same runner, and fails if its mean MSPT is more than 20% higher (and by at least half a millisecond):
 `.github/scripts/compare_stress.py`, which also writes the comparison to the job summary. Shared
 runners vary in speed from run to run, so it compares with main instead of a fixed budget. The
 results and the spark profiles are in the job's artifacts. If you change a scenario, bump
