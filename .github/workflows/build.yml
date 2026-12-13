@@ -230,19 +230,28 @@ jobs:
           retention-days: 14
 
   # Stress test: 200 workers in three scenarios (one packed farm, 40 bases spread out, and the
-  # packed farm through a night), every tick timed (see StressGameTests). On a PR it runs main's version first, then this change's, on
-  # the same runner, and fails if any scenario's ticks are more than 20% slower
-  # (.github/scripts/compare_stress.py). Shared runners vary in speed from run to run, so it's
-  # compared with main rather than held to a fixed budget.
-  stress:
-    name: stress (${{ matrix.loader }})
+  # packed farm through a night), every tick timed (see StressGameTests). On a PR it runs main's
+  # version first, then this change's, on the same runner, and fails if the scenario's ticks are
+  # more than 20% slower (.github/scripts/compare_stress.py). Shared runners vary in speed from run
+  # to run, so it's compared with main rather than held to a fixed budget.
+  # A job per scenario, so the three run side by side: main's and this change's of all three in
+  # one job took 15 to 18 minutes, twice as long as any other job here.
+  # A job id per loader (the steps are the same: stress-neoforge repeats them by alias), not a
+  # loader in the matrix, for setup-gradle's cache: only the dense job saves one, on main, and the
+  # other two restore "the most recent entry saved for the same job id", which is then their own
+  # loader's. With one job id for both, that could be the other loader's, without this one's
+  # dependencies. Three more saved for each loader wouldn't fit in the repo's 10 GB of caches.
+  stress-fabric:
+    name: stress (fabric, ${{ matrix.scenario }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
+    timeout-minutes: 30
+    env:
+      LOADER: fabric
+    strategy: &stress-strategy
       fail-fast: false
       matrix:
-        loader: [fabric, neoforge]
-    steps:
+        scenario: [dense, spread, night]
+    steps: &stress-steps
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -256,6 +265,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.scenario != 'dense' }}
 
       # The in-game tests' cache for this loader and the oldest Cobblemon, which is what this runs
       # against (cobblemon_version in gradle.properties): the same files, so not half a GB more
@@ -268,27 +279,23 @@ jobs:
             */.gradle/loom-cache
             !.gradle/loom-cache/remapped_mods
             !*/.gradle/loom-cache/remapped_mods
-          key: loom-gametest-${{ matrix.loader }}-${{ env.OLDEST_COBBLEMON }}-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/*.accesswidener', '**/accesstransformer.cfg') }}
+          key: loom-gametest-${{ env.LOADER }}-${{ env.OLDEST_COBBLEMON }}-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/*.accesswidener', '**/accesstransformer.cfg') }}
           restore-keys: |
-            loom-gametest-${{ matrix.loader }}-${{ env.OLDEST_COBBLEMON }}-${{ runner.os }}-
+            loom-gametest-${{ env.LOADER }}-${{ env.OLDEST_COBBLEMON }}-${{ runner.os }}-
 
       # main first, in this same checkout (so it shares the Gradle and Loom caches), then back
       - name: Stress test main
         if: ${{ github.event_name == 'pull_request' }}
         env:
-          LOADER: ${{ matrix.loader }}
+          SCENARIO: ${{ matrix.scenario }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git checkout --quiet --detach "$BASE"
           if [ -d common/src/stress ]; then
-            ./gradlew ":$LOADER:runStressTest"
-            mkdir -p stress-results/main stress-profiles/main
-            cp "$LOADER"/build/stress/*.json stress-results/main/
-            for run in "$LOADER"/build/run/stress/*/; do
-              scenario=$(basename "$run")
-              mkdir -p "stress-profiles/main/$scenario"
-              find "$run/config/spark" -name '*.sparkprofile' -exec cp {} "stress-profiles/main/$scenario/" \; || true
-            done
+            ./gradlew ":$LOADER:runStress${SCENARIO^}"
+            mkdir -p stress-results/main "stress-profiles/main/$SCENARIO"
+            cp "$LOADER/build/stress/$SCENARIO.json" stress-results/main/
+            find "$LOADER/build/run/stress/$SCENARIO/config/spark" -name '*.sparkprofile' -exec cp {} "stress-profiles/main/$SCENARIO/" \; || true
             # So nothing of main's is taken for this change's below
             rm -rf "$LOADER/build/stress" "$LOADER/build/run/stress"
           else
@@ -299,16 +306,12 @@ jobs:
       - name: Stress test this change
         id: stress
         env:
-          LOADER: ${{ matrix.loader }}
+          SCENARIO: ${{ matrix.scenario }}
         run: |
-          ./gradlew ":$LOADER:runStressTest"
-          mkdir -p stress-results/head stress-profiles/head
-          cp "$LOADER"/build/stress/*.json stress-results/head/
-          for run in "$LOADER"/build/run/stress/*/; do
-            scenario=$(basename "$run")
-            mkdir -p "stress-profiles/head/$scenario"
-            find "$run/config/spark" -name '*.sparkprofile' -exec cp {} "stress-profiles/head/$scenario/" \; || true
-          done
+          ./gradlew ":$LOADER:runStress${SCENARIO^}"
+          mkdir -p stress-results/head "stress-profiles/head/$SCENARIO"
+          cp "$LOADER/build/stress/$SCENARIO.json" stress-results/head/
+          find "$LOADER/build/run/stress/$SCENARIO/config/spark" -name '*.sparkprofile' -exec cp {} "stress-profiles/head/$SCENARIO/" \; || true
 
       - name: Compare with main
         run: python3 -I .github/scripts/compare_stress.py --base stress-results/main --head stress-results/head
@@ -317,13 +320,22 @@ jobs:
         if: ${{ !cancelled() && steps.stress.conclusion != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: stress-${{ matrix.loader }}
+          name: stress-${{ env.LOADER }}-${{ matrix.scenario }}
           path: |
             stress-results/
             stress-profiles/
-            ${{ matrix.loader }}/build/run/stress/*/logs/
+            ${{ env.LOADER }}/build/run/stress/*/logs/
           if-no-files-found: ignore
           retention-days: 14
+
+  stress-neoforge:
+    name: stress (neoforge, ${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LOADER: neoforge
+    strategy: *stress-strategy
+    steps: *stress-steps
 
   # Starts a real dedicated server with the jars `build` produced plus real Cobblemon releases from
   # Modrinth, on both loaders and at both ends of the supported Cobblemon range. Catches what
