@@ -1,0 +1,15 @@
+// For build.yml's gradle-cache job: `resolveClasspaths` downloads what every source set of every
+// project compiles and runs against (the in-game and stress tests' dev servers too), without
+// building or starting anything. Use:
+//   ./gradlew --init-script .github/scripts/resolve_classpaths.init.gradle resolveClasspaths
+allprojects {
+    tasks.register('resolveClasspaths') {
+        doLast {
+            project.extensions.findByType(SourceSetContainer)?.each { sourceSet ->
+                [sourceSet.compileClasspath, sourceSet.runtimeClasspath, sourceSet.annotationProcessorPath].each {
+                    it?.files
+                }
+            }
+        }
+    }
+}
