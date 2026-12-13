@@ -7,6 +7,7 @@ import dev.dayswork.inventory.WorkerInventoryManager;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -14,6 +15,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -25,6 +27,7 @@ public class FlightGameTests {
     private static final String PIDGEY = "pidgey level=20"; // Normal/Flying: Transporting, flies
     private static final BlockPos START = new BlockPos(1, 1, 1);
     private static final String WHEAT_CARRIED = "wheat carried";
+    private static final String WHEAT_IN_CHEST = "wheat in the chest";
     // How high up (in blocks) a slant is measured at: a flight goes this high straight up or down, or across too
     private static final double SLANT_UP = 2;
     // How high up (in blocks) a flight across flat ground is well up: it levels off just short of 3
@@ -237,10 +240,15 @@ public class FlightGameTests {
     public void aWorkerThatFliesWalksUnderARoof(GameTestHelper helper) {
         Workers.isolate(helper);
         Scenes.floor(helper, Blocks.GRASS_BLOCK);
-        // A roof over the whole way: it can't go up, so it walks
+        // A roof over the whole way, and walls round it: it can't go up, or out from under it, so it walks
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 helper.setBlock(new BlockPos(x, 4, z), Blocks.GLASS);
+                if (x == 0 || x == 15 || z == 0 || z == 15) {
+                    for (int y = 1; y <= 3; y++) {
+                        helper.setBlock(new BlockPos(x, y, z), Blocks.GLASS);
+                    }
+                }
             }
         }
         PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
@@ -314,7 +322,7 @@ public class FlightGameTests {
 
         // Out to the wheat, picked up from the air, and back to the chest: down onto its tile there
         helper.succeedWhen(() -> {
-            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, "wheat in the chest");
+            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, WHEAT_IN_CHEST);
             helper.assertTrue(landings[1] >= 1, "it landed");
             helper.assertTrue(landings[2] <= 0.1, "it stopped flying " + landings[2] + " up, and dropped");
         });
@@ -343,7 +351,7 @@ public class FlightGameTests {
         });
 
         helper.succeedWhen(() -> {
-            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, "wheat in the chest");
+            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, WHEAT_IN_CHEST);
             // How high it was a block across from where it landed: down behind the fence, well up
             double highest = 0;
             for (double[] at : flown) {
@@ -420,6 +428,61 @@ public class FlightGameTests {
         // Still up when it has the wheat, it's given the chest as one it flies to: asked of its own
         // navigation from up there, the chest was out of reach behind the wall, and it waited
         // minutes to try again
-        helper.succeedWhen(() -> helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, "wheat in the chest"));
+        helper.succeedWhen(() -> helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, WHEAT_IN_CHEST));
+    }
+
+    /** A fenced field, and by it a hut open to the south with a chest in it, facing out. */
+    private static BlockPos fieldAndHut(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        for (int i = 2; i <= 11; i++) {
+            helper.setBlock(new BlockPos(i, 1, 2), Blocks.OAK_FENCE);
+            helper.setBlock(new BlockPos(i, 1, 11), Blocks.OAK_FENCE);
+            helper.setBlock(new BlockPos(2, 1, i), Blocks.OAK_FENCE);
+            helper.setBlock(new BlockPos(11, 1, i), Blocks.OAK_FENCE);
+        }
+        for (int x = 12; x <= 14; x++) {
+            for (int z = 2; z <= 5; z++) {
+                helper.setBlock(new BlockPos(x, 3, z), Blocks.OAK_PLANKS);
+                if (x == 12 || x == 14 || z == 2) {
+                    helper.setBlock(new BlockPos(x, 1, z), Blocks.OAK_PLANKS);
+                    helper.setBlock(new BlockPos(x, 2, z), Blocks.OAK_PLANKS);
+                }
+            }
+        }
+        BlockPos chest = new BlockPos(13, 1, 3);
+        helper.setBlock(chest, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.SOUTH));
+        return chest;
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_hut", timeoutTicks = 600)
+    public void aWorkerUnderARoofWalksOutToFlyAndBackInToDeliver(GameTestHelper helper) {
+        BlockPos chest = fieldAndHut(helper);
+        // In the hut by the chest, wheat in the field: no walk between them (the fence), and no
+        // flying from under the roof, or down to the chest's tile under it
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, new BlockPos(13, 1, 4));
+        Scenes.dropToPickUp(helper, new BlockPos(6, 1, 6), new ItemStack(Items.WHEAT, 4));
+        BlockPos hutFrom = helper.absolutePos(new BlockPos(12, 1, 2));
+        BlockPos hutTo = helper.absolutePos(new BlockPos(14, 2, 5));
+        boolean[] flew = new boolean[2]; // at all, and in the hut
+        helper.onEachTick(() -> {
+            if (pidgey.isFlying() && !pidgey.onGround()) {
+                BlockPos at = pidgey.blockPosition();
+                flew[0] = true;
+                flew[1] |= at.getX() >= hutFrom.getX()
+                        && at.getX() <= hutTo.getX()
+                        && at.getZ() >= hutFrom.getZ()
+                        && at.getZ() <= hutTo.getZ()
+                        && at.getY() <= hutTo.getY();
+            }
+        });
+
+        // It walks out to where there's sky over all of it, flies, comes down outside the hut and
+        // walks in. Before, it had no way to the wheat (or, with it, to the chest), and stood there
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, WHEAT_IN_CHEST);
+            helper.assertTrue(flew[0], "it flew");
+            helper.assertTrue(!flew[1], "it didn't fly in the hut");
+        });
     }
 }

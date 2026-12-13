@@ -938,15 +938,22 @@ final class JobAssigner {
         if (WorkerFlight.isAloft(entity) && WorkerFlight.canFlyTo(entity, standPos)) {
             return new WorkerPathfinder.Result(Reach.YES, null);
         }
+        // On its way down from a flight, to somewhere it can't fly: judged from where it lands. Its own
+        // navigation, asked from the air, found ways it then couldn't walk (in under a roof, from
+        // inside a fence), and it stood holding the job until that ran out
+        if (WorkerFlight.isComingDown(entity)) {
+            return new WorkerPathfinder.Result(Reach.UNKNOWN, null);
+        }
         if (WorkerPathfinder.handles(entity)) {
             // A far or high-up trip it can fly is flown (see WorkerFlight): nothing to plan, the sky's
             // clear. So is a near one there's no walking.
-            boolean canFly = WorkerFlight.canFlyTo(entity, standPos);
-            if (canFly && WorkerFlight.isWorthFlying(entity, standPos)) {
+            if (WorkerFlight.isWorthFlying(entity, standPos)) {
                 return new WorkerPathfinder.Result(Reach.YES, null);
             }
             WorkerPathfinder.Result walk = WorkerPathfinder.find(entity, standPos, farTrip);
-            return walk.reach() == Reach.NO && canFly ? new WorkerPathfinder.Result(Reach.YES, null) : walk;
+            return walk.reach() == Reach.NO && WorkerFlight.canFlyTo(entity, standPos)
+                    ? new WorkerPathfinder.Result(Reach.YES, null)
+                    : walk;
         }
         net.minecraft.world.level.pathfinder.Path path = entity.getNavigation().createPath(standPos, 1);
         if (path == null) {

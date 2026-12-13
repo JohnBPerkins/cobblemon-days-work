@@ -80,15 +80,33 @@ public final class WorkerNavigator {
      * trough or a bed: see WorkerPathfinder.find).
      */
     public static void walkTo(Mob mob, BlockPos goal, double speed, boolean farTrip) {
-        PathNavigation navigation = mob.getNavigation();
         if (fliesTo(mob, goal)) {
             if (WorkerFlight.flyTo(mob, goal, speed)) {
-                WALKS.remove(mob);
+                BlockPos out = WorkerFlight.walksOutTo(mob);
+                if (out == null) {
+                    WALKS.remove(mob);
+                    return;
+                }
+                // Under something: it walks out to where it can take off, as it walks anywhere
+                Walk walk = WALKS.get(mob);
+                if (walk != null && walk.goal.equals(out) && walk.path == null) {
+                    // No walking out there after all
+                    WorkerFlight.giveUp(mob);
+                    WALKS.remove(mob);
+                    return;
+                }
+                walkOn(mob, out, speed, farTrip);
                 return;
             }
-            // Landed (there, or it gave up flying there): it walks from here
+            // Landed (there, or where it walks on from, or it gave up flying there): it walks from here
             WALKS.remove(mob);
         }
+        walkOn(mob, goal, speed, farTrip);
+    }
+
+    /** Walk the mob to stand on {@code goal}: the walking of {@link #walkTo}. */
+    private static void walkOn(Mob mob, BlockPos goal, double speed, boolean farTrip) {
+        PathNavigation navigation = mob.getNavigation();
         if (WorkerFlight.isComingDown(mob)) {
             return; // from a flight it's done with: it walks once it's down
         }
@@ -180,9 +198,9 @@ public final class WorkerNavigator {
         // flies it along from point to point
         boolean airborne = WorkerFlight.isAloft(mob);
         boolean flies =
-                WorkerFlight.canFlyTo(mob, goal) && (airborne || cantWalk || WorkerFlight.isWorthFlying(mob, goal));
+                (airborne || cantWalk || WorkerFlight.isWorthFlying(mob, goal)) && WorkerFlight.canFlyTo(mob, goal);
         if (!flies && WorkerFlight.isFlying(mob)) {
-            // Its new goal's under a roof: it comes down
+            // There's no flying to its new goal (it's under a roof, with nowhere near to come down): it comes down
             WorkerFlight.land(mob);
         }
         return flies;

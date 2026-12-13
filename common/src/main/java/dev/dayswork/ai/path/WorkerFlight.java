@@ -2,6 +2,7 @@ package dev.dayswork.ai.path;
 
 import com.cobblemon.mod.common.entity.OmniPathingEntity;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
@@ -12,15 +13,21 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Flies workers that can fly (Cobblemon's {@link OmniPathingEntity#canFly}) to their jobs: a trip
  * further than {@link #FLY_DISTANCE}, one {@link #FLY_UP} or more higher up or lower down (onto
  * a pillar, a tree's leaves, and back down), one there's no walking to, or any trip for one that's
- * up in the air already, with open sky over both ends. No path to search for: the sky above the
- * ground the heightmap shows is clear by definition, which also makes a flight cheaper than a
- * walk. Under a roof it walks.
+ * up in the air already. No path to search for: the sky above the ground the heightmap shows is
+ * clear by definition, which also makes a flight cheaper than a walk. It flies between open sky
+ * and open sky: for a tile with something over it (a chest under a roof) it comes down on the
+ * nearest tile with none that it can walk on from, and walks the rest; under something itself, it
+ * walks out to the nearest tile with none first, and takes off there. With no such tile near, it
+ * walks.
  *
  * <p>How it flies, so it looks like something flying and not something moved about:
  * <ul>
@@ -124,17 +131,41 @@ public final class WorkerFlight {
     /** How far ahead on its heading (across, in blocks) it looks at the ground, past where it'll be next. */
     private static final double[] LOOKS_AHEAD = {0.6, 1.2};
 
+    /** How far over its tile's floor (blocks) it may come to rest and be down: on a slab or a carpet there, say. */
+    private static final double RESTING = 0.5;
+    /** How near its tile's middle, across, is on it: no nearer to get. */
+    private static final double ON_ITS_MIDDLE = 0.05;
+
     /** How many ticks climbing without getting higher end the climb (something's holding it back). */
     private static final int CLIMB_STALL_TICKS = 10;
     /** The least a tick's climb (in blocks) that counts as getting higher. */
     private static final double CLIMBED = 0.01;
     /** How steeply up it's headed (blocks up a block gone) for it to count as climbing. */
     private static final double CLIMBING = 0.3;
+    /** A hair over the floor a body stands on: from where up it has to be clear to rise. */
+    private static final double OFF_THE_FLOOR = 1.0e-2;
+    /** How long (ticks) it's given to walk out from under something to where it takes off. */
+    private static final int WALK_OUT_TICKS = 200;
+    /** How long (ticks) where it comes down for a tile, or takes off from one, is remembered: blocks change. */
+    private static final int REMEMBERED_TICKS = 100;
+    /** How many tiles' are remembered for a mob at once. */
+    private static final int REMEMBERED_TILES = 8;
+    /** How far (blocks) it may go from where nowhere near was found to take off, before it's looked for again. */
+    private static final int NOWHERE_NEAR = 3;
 
     /** A flight under way: where to, which way, when it's given up on, and how it's flying. */
     private static final class Flight {
         BlockPos goal;
-        // Its tile's middle, and the top of what it lands on there
+        // Whether it's set off (it has a way to fly), and until it has, where it takes off from out
+        // from under what's over it, if it has to, and whether that's for its caller to walk it to
+        boolean away;
+
+        @Nullable
+        BlockPos takesOffAt;
+
+        @Nullable
+        BlockPos walksOutTo;
+        // The middle of the tile it comes down on, and the top of what it lands on there
         double goalX;
         double goalZ;
         double landY;
@@ -171,22 +202,40 @@ public final class WorkerFlight {
     // Goals a flight to was given up on (it walks there instead), until it heads somewhere else
     private static final Map<Mob, BlockPos> GROUNDED = new WeakHashMap<>();
 
+    /** A tile found near {@code of} (to come down on for it, or to take off from): null if none was. */
+    private record Nearby(BlockPos of, @Nullable BlockPos tile, long until) {}
+
+    // Where flights to tiles with something over them come down, by tile, and where a mob under
+    // something takes off: as last worked out, for a while
+    private static final Map<Mob, Map<BlockPos, Nearby>> LANDS_AT = new WeakHashMap<>();
+    private static final Map<Mob, Nearby> TAKES_OFF_AT = new WeakHashMap<>();
+
     /** Whether this mob can fly at all, as Cobblemon has it. */
     public static boolean canFly(Mob mob) {
         return mob instanceof OmniPathingEntity pather && pather.canFly() && !mob.isPassenger();
     }
 
     /**
-     * Whether {@code goal} (a tile to stand on) is a trip to fly rather than walk: far across, or
-     * higher up or lower down than a step. No looking for a walk there first: what goes up two
-     * blocks or more so near is mostly no walk at all (a tree's top, a pillar), and finding that
-     * out searches its whole budget; and the walk down from one, which Cobblemon flies it along
-     * from point to point, is straight down.
+     * Whether {@code goal} (a tile to stand on) is a trip to fly rather than walk: one it can fly
+     * ({@link #canFlyTo}) that's far across, or higher up or lower down than a step, from where
+     * it is to where it would come down as well as to the tile (come down by a roofed tile, it
+     * walks the rest). No looking for a walk there first: what goes up two blocks or more so near
+     * is mostly no walk at all (a tree's top, a pillar), and finding that out searches its whole
+     * budget; and the walk down from one, which Cobblemon flies it along from point to point, is
+     * straight down.
      */
     public static boolean isWorthFlying(Mob mob, BlockPos goal) {
-        double dx = goal.getX() + 0.5 - mob.getX();
-        double dz = goal.getZ() + 0.5 - mob.getZ();
-        return dx * dx + dz * dz > FLY_DISTANCE * FLY_DISTANCE || Math.abs(goal.getY() - feet(mob)) >= FLY_UP;
+        if (!isFarOrHigh(mob, goal)) {
+            return false;
+        }
+        BlockPos landing = landsAt(mob, goal);
+        return landing != null && (landing.equals(goal) || isFarOrHigh(mob, landing));
+    }
+
+    private static boolean isFarOrHigh(Mob mob, BlockPos tile) {
+        double dx = tile.getX() + 0.5 - mob.getX();
+        double dz = tile.getZ() + 0.5 - mob.getZ();
+        return dx * dx + dz * dz > FLY_DISTANCE * FLY_DISTANCE || Math.abs(tile.getY() - feet(mob)) >= FLY_UP;
     }
 
     /**
@@ -197,22 +246,103 @@ public final class WorkerFlight {
         return (int) Math.ceil(mob.getY() - 1.0e-3);
     }
 
-    /**
-     * Whether it can fly from where it is to stand on {@code goal}: it flies, nothing's over it or
-     * the tile, and it hasn't just given up flying there.
-     */
-    public static boolean canFlyTo(Mob mob, BlockPos goal) {
-        if (!canFly(mob) || goal.equals(GROUNDED.get(mob))) {
-            return false;
-        }
-        Level level = mob.level();
-        return skyAbove(level, mob.getBlockX(), feet(mob), mob.getBlockZ())
-                && skyAbove(level, goal.getX(), goal.getY(), goal.getZ());
+    /** The tile it's on (or over). */
+    private static BlockPos tileOf(Mob mob) {
+        return new BlockPos(mob.getBlockX(), feet(mob), mob.getBlockZ());
     }
 
-    /** Whether nothing that blocks movement is above height {@code y} at this column. */
-    private static boolean skyAbove(Level level, int x, int y, int z) {
-        return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) <= y;
+    /** Whether it can fly from where it is to stand on {@code goal} (see {@link #landsAt}). */
+    public static boolean canFlyTo(Mob mob, BlockPos goal) {
+        return landsAt(mob, goal) != null;
+    }
+
+    /**
+     * Where a flight of the mob's to stand on {@code goal} comes down: on {@code goal}, with open
+     * sky over it, else on the nearest tile with, that it can walk on to {@code goal} from (for a
+     * chest under a roof, outside the door). Null if it can't fly there: it doesn't fly, it's
+     * under something with no walking out from under it, there's no such tile, it's stood on
+     * that tile already (it walks from there), or it's just given up flying there.
+     */
+    @Nullable
+    public static BlockPos landsAt(Mob mob, BlockPos goal) {
+        if (!canFly(mob) || goal.equals(GROUNDED.get(mob)) || takesOffAt(mob) == null) {
+            return null;
+        }
+        Level level = mob.level();
+        if (topUnder(level, goal.getX() + 0.5, goal.getZ() + 0.5, half(mob)) <= goal.getY()) {
+            return goal; // nothing higher round it: no need to look
+        }
+        long now = level.getGameTime();
+        Map<BlockPos, Nearby> known = LANDS_AT.computeIfAbsent(mob, m -> new HashMap<>());
+        Nearby nearby = known.get(goal);
+        if (nearby == null || now > nearby.until) {
+            if (known.size() >= REMEMBERED_TILES) {
+                known.clear();
+            }
+            // One that doesn't walk (Cobblemon flies it wherever it goes) has no walking on from
+            // anywhere: come down near its tile, it was flown off for it again, and back, over and over
+            BlockPos tile = walks(mob)
+                    ? WorkerPathfinder.nearestToWalkFrom(mob, goal, place -> canRiseFrom(mob, place))
+                    : canRiseFrom(mob, Vec3.atBottomCenterOf(goal)) ? goal : null;
+            nearby = new Nearby(goal.immutable(), tile, now + REMEMBERED_TICKS);
+            known.put(nearby.of, nearby);
+        }
+        BlockPos tile = nearby.tile;
+        return tile == null || (mob.onGround() && tile.equals(tileOf(mob))) ? null : tile;
+    }
+
+    /**
+     * Where it takes off: where it is, with open sky over it, else the nearest tile with, that it
+     * can walk to. Null if there's none near.
+     */
+    @Nullable
+    private static BlockPos takesOffAt(Mob mob) {
+        BlockPos here = tileOf(mob);
+        if (canRiseFrom(mob, mob.position())) {
+            return here;
+        }
+        long now = mob.level().getGameTime();
+        Nearby nearby = TAKES_OFF_AT.get(mob);
+        // Nowhere within some way of where it was is nowhere near where it's got to since, either
+        boolean stillGood = nearby != null
+                && now <= nearby.until
+                && (nearby.tile == null ? nearby.of.distManhattan(here) <= NOWHERE_NEAR : nearby.of.equals(here));
+        if (!stillGood) {
+            BlockPos tile = walks(mob) ? WorkerPathfinder.nearestToWalkTo(mob, place -> canRiseFrom(mob, place)) : null;
+            nearby = new Nearby(here, tile, now + REMEMBERED_TICKS);
+            TAKES_OFF_AT.put(mob, nearby);
+        }
+        return nearby.tile;
+    }
+
+    /** Whether it walks where it doesn't fly: its walks are planned (see WorkerPathfinder), not flown by Cobblemon. */
+    private static boolean walks(Mob mob) {
+        return mob instanceof OmniPathingEntity pather && pather.canWalk();
+    }
+
+    /**
+     * Whether the mob's body, stood at {@code place}, has open sky over it: it could rise straight
+     * up from there to over everything round it. All of its body, not just its middle: taking off
+     * from the first block out from under a roof, half of it was still under the eave, and it
+     * rose into that and no further. What's beside it and no higher than its feet, or higher but
+     * not over it (a fence by its side), isn't in its way.
+     */
+    private static boolean canRiseFrom(Mob mob, Vec3 place) {
+        Level level = mob.level();
+        double half = half(mob);
+        double top = topUnder(level, place.x, place.z, half);
+        if (top <= place.y + OFF_THE_FLOOR) {
+            return true;
+        }
+        return level.noBlockCollision(
+                mob,
+                new AABB(
+                        place.x - half,
+                        place.y + OFF_THE_FLOOR,
+                        place.z - half,
+                        place.x + half,
+                        top + mob.getBbHeight(),
+                        place.z + half));
     }
 
     /** Whether it's flying to a job right now. */
@@ -227,18 +357,22 @@ public final class WorkerFlight {
     }
 
     /**
-     * Whether it's up in the air: flying to a job, on its way down from one, or flown off the
-     * ground by Cobblemon (wandering, or along a walk that's through the air).
+     * Whether it's up in the air: flying to a job (set off, not still walking out to where it takes
+     * off), on its way down from one, or flown off the ground by Cobblemon (wandering, or along a
+     * walk that's through the air).
      */
     public static boolean isAloft(Mob mob) {
-        return FLIGHTS.containsKey(mob)
+        Flight flight = FLIGHTS.get(mob);
+        return (flight != null && flight.away)
                 || LANDINGS.containsKey(mob)
                 || (mob instanceof OmniPathingEntity pather && pather.isFlying() && !mob.onGround());
     }
 
     /**
      * Fly the mob a tick nearer standing on {@code goal}, taking off if it's not in the air yet.
-     * Returns false once it's landed there, or has given up (it walks from there).
+     * Returns false once it's landed (there, or where it walks on from, see {@link #landsAt}), or
+     * has given up (it walks from there). True with {@link #walksOutTo} not null while it has to
+     * walk out from under something before it can take off: the walking is the caller's.
      */
     public static boolean flyTo(Mob mob, BlockPos goal, double speed) {
         if (!(mob instanceof OmniPathingEntity pather)) {
@@ -257,15 +391,46 @@ public final class WorkerFlight {
             mob.getNavigation().stop();
         }
         if (!goal.equals(flight.goal)) {
-            headFor(mob, flight, goal, now);
+            flight.goal = goal.immutable();
+            flight.away = false;
+            flight.takesOffAt = null;
+            flight.walksOutTo = null;
+            flight.giveUpAt = now + WALK_OUT_TICKS;
         }
         flight.pace = speed;
         if (now > flight.giveUpAt) {
-            GROUNDED.put(mob, flight.goal);
-            // Straight down: there's no getting on the way it was going
-            flight.headed = false;
-            land(mob);
+            giveUp(mob);
             return false;
+        }
+        if (!flight.away) {
+            if (!canRiseFrom(mob, mob.position())) {
+                // On foot first, out from under what's over it
+                if (flight.takesOffAt == null) {
+                    flight.takesOffAt = takesOffAt(mob);
+                }
+                BlockPos out = flight.takesOffAt;
+                if (out == null) {
+                    giveUp(mob);
+                    return false;
+                }
+                if (out.equals(tileOf(mob))) {
+                    // On the tile, not all of it out from under yet: the last of the way, to its middle
+                    flight.walksOutTo = null;
+                    mob.getNavigation().stop();
+                    mob.getMoveControl().setWantedPosition(out.getX() + 0.5, mob.getY(), out.getZ() + 0.5, speed);
+                } else {
+                    flight.walksOutTo = out;
+                }
+                return true;
+            }
+            flight.walksOutTo = null;
+            BlockPos landing = landsAt(mob, goal);
+            if (landing == null) {
+                giveUp(mob);
+                return false;
+            }
+            headFor(mob, flight, landing, now);
+            flight.away = true;
         }
         if (!fly(mob, pather, flight)) {
             FLIGHTS.remove(mob);
@@ -274,15 +439,43 @@ public final class WorkerFlight {
         return true;
     }
 
-    /** Send a flight (new, or under way to somewhere else) to {@code goal}, from where the mob is. */
-    private static void headFor(Mob mob, Flight flight, BlockPos goal, long now) {
+    /**
+     * Where the mob is to walk to before its flight can take off: out from under what's over it.
+     * Null if it's not flying anywhere, or it's set off.
+     */
+    @Nullable
+    public static BlockPos walksOutTo(Mob mob) {
+        Flight flight = FLIGHTS.get(mob);
+        return flight == null ? null : flight.walksOutTo;
+    }
+
+    /**
+     * Give up the flight it's on (it hasn't got there in good time, or there's no walking out to
+     * where it would take off): it comes down, and walks there instead, until it heads somewhere
+     * else.
+     */
+    public static void giveUp(Mob mob) {
+        Flight flight = FLIGHTS.get(mob);
+        if (flight == null) {
+            return;
+        }
+        GROUNDED.put(mob, flight.goal);
+        // Straight down: there's no getting on the way it was going
+        flight.headed = false;
+        land(mob);
+    }
+
+    /**
+     * Send a flight (new, or under way to somewhere else) to come down on {@code tile}, from where
+     * the mob is.
+     */
+    private static void headFor(Mob mob, Flight flight, BlockPos tile, long now) {
         Level level = mob.level();
         double half = half(mob);
-        flight.goal = goal.immutable();
-        flight.goalX = goal.getX() + 0.5;
-        flight.goalZ = goal.getZ() + 0.5;
+        flight.goalX = tile.getX() + 0.5;
+        flight.goalZ = tile.getZ() + 0.5;
         // Its tile's own floor: lower than the tile if that's farmland, or a slab
-        flight.landY = Mth.clamp(topUnder(level, flight.goalX, flight.goalZ, half), goal.getY() - 1.0, goal.getY());
+        flight.landY = Mth.clamp(topUnder(level, flight.goalX, flight.goalZ, half), tile.getY() - 1.0, tile.getY());
         flight.route = route(mob, flight, half);
         flight.gone = 0;
         flight.profile = profile(level, flight.route, half, mob.getY(), flight.landY);
@@ -447,14 +640,25 @@ public final class WorkerFlight {
         double toZ = flight.goalZ - z;
         double across = Math.hypot(toX, toZ);
         boolean overIt = across <= OVER_IT;
-        if (overIt && (mob.onGround() || y - flight.landY <= TOUCHED_DOWN)) {
+        double above = y - flight.landY;
+        // Down: on its tile's floor, or on something there's no getting lower than
+        if (overIt && (above <= TOUCHED_DOWN || (mob.onGround() && (above <= RESTING || across <= ON_ITS_MIDDLE)))) {
             pather.setFlying(false);
             return false;
         }
+        if (overIt && mob.onGround()) {
+            // Come to rest on something beside its tile, higher up (the edge of the roof it's come
+            // down off): over to its tile's middle first, where it's clear of that. Taken for
+            // landed, it took off for its tile again, and again, as it edged off
+            flight.throttle = throttle(flight, SLOWEST);
+            flight.headed = false;
+            flight.slope = 0;
+            send(mob, flight, toX, 0, toZ);
+            return true;
+        }
         if (overIt) {
             // Straight down the last of the way, slower the nearer the ground, and onto it
-            double above = Math.max(0, y - flight.landY);
-            flight.throttle = throttle(flight, SLOWEST + FASTER_UP * above);
+            flight.throttle = throttle(flight, SLOWEST + FASTER_UP * Math.max(0, above));
             flight.headed = false;
             flight.slope = 0;
             send(mob, flight, toX, flight.landY - 1.0 - y, toZ);
@@ -584,15 +788,20 @@ public final class WorkerFlight {
      */
     public static void land(Mob mob) {
         Flight flight = FLIGHTS.remove(mob);
-        if (LANDINGS.containsKey(mob) || !(mob instanceof OmniPathingEntity pather) || !pather.isFlying()) {
+        if (LANDINGS.containsKey(mob) || !(mob instanceof OmniPathingEntity pather)) {
             return;
         }
-        if (flight != null && !mob.onGround()) {
+        // Whether or not Cobblemon has it flying this moment: its own AI stops its navigation now
+        // and then, which near the ground ends its flying, and each tick of a flight sets it
+        // flying again (see fly). Taken as landed the tick its job went, it dropped from there
+        if (flight != null && flight.away && !mob.onGround()) {
             headFor(mob, flight, landingPlace(mob, flight), mob.level().getGameTime());
             LANDINGS.put(mob, flight);
             return;
         }
-        pather.setFlying(false);
+        if (pather.isFlying()) {
+            pather.setFlying(false);
+        }
     }
 
     /**
@@ -640,7 +849,7 @@ public final class WorkerFlight {
         if (landing == null) {
             return;
         }
-        if (!(mob instanceof OmniPathingEntity pather) || !pather.isFlying()) {
+        if (!(mob instanceof OmniPathingEntity pather) || (!pather.isFlying() && mob.onGround())) {
             LANDINGS.remove(mob); // something else has landed it
             return;
         }
