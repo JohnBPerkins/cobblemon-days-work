@@ -314,7 +314,7 @@ final class JobAssigner {
         for (BlockPos chestPos : scanner.chestsNear(workerPos, (DELIVERY_SEARCH_RADIUS >> 4) + 1)) {
             if (Math.abs(chestPos.getX() - workerPos.getX()) > DELIVERY_SEARCH_RADIUS
                     || Math.abs(chestPos.getZ() - workerPos.getZ()) > DELIVERY_SEARCH_RADIUS
-                    || Math.abs(chestPos.getY() - workerPos.getY()) > DELIVERY_SEARCH_VERTICAL) {
+                    || Math.abs(chestPos.getY() - workerPos.getY()) > deliveryReachUpAndDown(worker)) {
                 continue;
             }
             if (!nearEnoughToOwner(worker, chestPos)) {
@@ -429,7 +429,7 @@ final class JobAssigner {
         for (BlockPos chestPos : scanner.chestsNear(workerPos, (DELIVERY_SEARCH_RADIUS >> 4) + 1)) {
             if (Math.abs(chestPos.getX() - workerPos.getX()) <= DELIVERY_SEARCH_RADIUS
                     && Math.abs(chestPos.getZ() - workerPos.getZ()) <= DELIVERY_SEARCH_RADIUS
-                    && Math.abs(chestPos.getY() - workerPos.getY()) <= DELIVERY_SEARCH_VERTICAL
+                    && Math.abs(chestPos.getY() - workerPos.getY()) <= deliveryReachUpAndDown(worker)
                     && !isRecentlyUnreachable(worker, chestPos)
                     && JobChecks.isJobStillThere(level, JobType.FETCH_FOOD, chestPos)) {
                 chests.add(chestPos);
@@ -900,6 +900,18 @@ final class JobAssigner {
                         job.position().getY(),
                         job.position().getZ(),
                         dist));
+    }
+
+    /**
+     * How far up or down from a worker a chest may be for it to deliver to (or fetch from): for
+     * one that flies, as far as across. Perched with what it had picked up more than
+     * {@link #DELIVERY_SEARCH_VERTICAL} above its chests (a treetop), it had nowhere to deliver
+     * until it happened to wander down.
+     */
+    private int deliveryReachUpAndDown(WorkerInfo worker) {
+        return WorkerFlight.canFly(workers.entity(worker.pokemonUUID))
+                ? DELIVERY_SEARCH_RADIUS
+                : DELIVERY_SEARCH_VERTICAL;
     }
 
     /**

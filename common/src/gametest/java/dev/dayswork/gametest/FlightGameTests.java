@@ -36,6 +36,9 @@ public class FlightGameTests {
     private static final double LOW_IN = 0.6;
 
     private static final double BLOCK_OUT = 1;
+    // How high up (in blocks) is up on the tree, and how long (ticks) it may sit there with what it picked up
+    private static final double PERCHED_UP = 4;
+    private static final int PERCHED_TICKS = 40;
 
     private static int carried(PokemonEntity worker, Item item) {
         WorkerInventory inventory = WorkerInventoryManager.getOrCreate(worker.getPokemon());
@@ -483,6 +486,33 @@ public class FlightGameTests {
             helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, WHEAT_IN_CHEST);
             helper.assertTrue(flew[0], "it flew");
             helper.assertTrue(!flew[1], "it didn't fly in the hut");
+        });
+    }
+
+    @GameTest(template = Templates.ARENA, batch = "flight_treetop_delivery", timeoutTicks = 600)
+    public void aWorkerOnATreetopDeliversWhatItPickedUpThere(GameTestHelper helper) {
+        Workers.isolate(helper);
+        Scenes.floor(helper, Blocks.GRASS_BLOCK);
+        Scenes.tree(helper, 9, 9, 5, Blocks.OAK_LOG, Scenes.placedLeaves(Blocks.OAK_LEAVES));
+        BlockPos chest = new BlockPos(2, 1, 4);
+        helper.setBlock(chest, Blocks.CHEST);
+        PokemonEntity pidgey = Workers.sendOut(helper, PIDGEY, START);
+        Scenes.dropToPickUp(helper, new BlockPos(9, 7, 9), new ItemStack(Items.WHEAT, 4));
+        double floor = helper.absolutePos(START).getY();
+        // How long it's sat up on the tree with the wheat
+        int[] perched = new int[1];
+        helper.onEachTick(() -> {
+            if (pidgey.onGround() && pidgey.getY() - floor > PERCHED_UP && carried(pidgey, Items.WHEAT) > 0) {
+                perched[0]++;
+            }
+        });
+
+        // The chest is 6 below it up there: further than a walker looks for one, and it sat there
+        // with the wheat until it happened to wander down
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(inChest(helper, chest, Items.WHEAT), 4, WHEAT_IN_CHEST);
+            helper.assertTrue(
+                    perched[0] <= PERCHED_TICKS, "it sat on the tree with the wheat " + perched[0] + " ticks");
         });
     }
 }
